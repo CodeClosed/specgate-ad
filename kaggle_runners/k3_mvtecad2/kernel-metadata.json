@@ -1,0 +1,21 @@
+{
+  "id": "vihaanvarshney300406/specgate-ad-mvtec-ad-2-benchmark",
+  "title": "SpecGate-AD MVTec AD 2 Benchmark",
+  "code_file": "run_mvtecad2.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "keywords": [
+    "gpu"
+  ],
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "vihaanvarshney300406/specgate-ad-src",
+    "zaidenthiha/mvtec-ad-2-dataset"
+  ],
+  "competition_sources": [],
+  "kernel_sources": []
+}

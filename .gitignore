@@ -1,0 +1,25 @@
+# Web app dependencies, build artifacts, and Vercel link metadata
+web/node_modules/
+web/dist/
+web/.vercel/
+node_modules/
+dist/
+
+# Python caches & Jupyter checkpoints
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Secrets & environment files
+.env
+.env.*
+kaggle.json
+
+# Course syllabus PDF (excluded from public repo)
+BCSE417P – Research Topics.pdf
+
+# OS files
+.DS_Store
+Thumbs.db

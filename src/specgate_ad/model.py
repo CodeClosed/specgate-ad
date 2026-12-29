@@ -1,0 +1,339 @@
+"""Core SpecGate-AD Model: Dual-Domain Variance-Gated Few-Shot Anomaly Detector."""
+
+import time
+from typing import Dict, List, Optional, Tuple
+
+import torch
+import torch.nn.functional as F
+
+from .config import SpecGateConfig
+from .refinement import MorphEdgeRefiner
+from .semantic import SemanticExtractor
+from .spectral import SUBBAND_NAMES, SpectralExtractor, _fast_gaussian_blur
+
+
+def _knn_cosine_distance(query: torch.Tensor, bank: torch.Tensor, k: int) -> torch.Tensor:
+    """Compute mean top-k cosine distance between L2-normalized query (N, D) and bank (M, D)."""
+    k_eff = min(k, bank.shape[0])
+    sim = torch.matmul(query, bank.T)  # (N, M)
+    topk_sim = torch.topk(sim, k=k_eff, dim=-1, largest=True).values
+    return (1.0 - topk_sim).mean(dim=-1)
+
+
+def _knn_l2_distance(query: torch.Tensor, bank: torch.Tensor, k: int) -> torch.Tensor:
+    """Compute mean top-k Euclidean distance between query (N, D) and bank (M, D)."""
+    k_eff = min(k, bank.shape[0])
+    dists = torch.cdist(query.float(), bank.float(), p=2.0)  # (N, M)
+    topk_d = torch.topk(dists, k=k_eff, dim=-1, largest=False).values
+    return topk_d.mean(dim=-1)
+
+
+def _build_exclusion_mask(grid_size: int, radius: int, device: torch.device) -> torch.Tensor:
+    """Boolean mask (G*G, G*G) where True marks local neighborhood to exclude in K=1 self-match."""
+    coords = torch.arange(grid_size, device=device)
+    yy, xx = torch.meshgrid(coords, coords, indexing="ij")
+    pts = torch.stack([yy.reshape(-1), xx.reshape(-1)], dim=-1)  # (N, 2)
+    chebyshev = (pts[:, None, :] - pts[None, :, :]).abs().max(dim=-1).values
+    return chebyshev <= radius
+
+
+class SpecGateAD:
+    """SpecGate-AD: Training-free few-shot dual-domain anomaly detection model.
+
+    Usage:
+        cfg = SpecGateConfig()
+        model = SpecGateAD(cfg)
+        model.fit(support_images_tensor)       # (K, 3, H, W) in [0, 1]
+        out = model.predict(query_images)      # dict with anomaly_maps, image_scores
+    """
+
+    def __init__(
+        self,
+        config: Optional[SpecGateConfig] = None,
+        semantic_extractor: Optional[SemanticExtractor] = None,
+    ) -> None:
+        self.cfg = config or SpecGateConfig()
+        self.device = torch.device(
+            self.cfg.device if torch.cuda.is_available() else "cpu"
+        )
+
+        # Allow sharing one frozen DINOv2 instance across categories/ablations to save VRAM
+        if semantic_extractor is not None:
+            self.semantic = semantic_extractor
+        else:
+            self.semantic = SemanticExtractor(
+                backbone_name=self.cfg.backbone_name,
+                img_size=self.cfg.semantic_size,
+                layers=self.cfg.semantic_layers,
+                use_fp16=self.cfg.use_fp16,
+                device=str(self.device),
+            )
+
+        self.grid_size = self.semantic.grid_size
+        self.spectral = SpectralExtractor(
+            spectral_size=self.cfg.spectral_size,
+            grid_size=self.grid_size,
+            retinex_sigmas=self.cfg.retinex_sigmas,
+            retinex_eps=self.cfg.retinex_eps,
+            use_retinex=self.cfg.use_retinex,
+        ).to(self.device)
+
+        self.refiner = MorphEdgeRefiner(
+            use_guided_upsample=self.cfg.use_guided_upsample,
+            use_morph_refinement=self.cfg.use_morph_refinement,
+            guided_radius=self.cfg.guided_radius,
+            guided_eps=self.cfg.guided_eps,
+            guided_blend=self.cfg.guided_blend,
+            tophat_radius=self.cfg.morph_tophat_radius,
+            morph_boost_beta=self.cfg.morph_boost_beta,
+            cleanup_kernel=self.cfg.morph_cleanup_kernel,
+            gaussian_sigma_fallback=self.cfg.gaussian_sigma_fallback,
+        ).to(self.device)
+
+        # Memory banks & calibrated statistics populated by .fit()
+        self.sem_bank: Optional[torch.Tensor] = None
+        self.spec_banks: Dict[str, torch.Tensor] = {}
+        self.sem_stats: Tuple[float, float] = (0.0, 1.0)
+        self.spec_stats: Dict[str, Tuple[float, float]] = {}
+        self.noise_floors: Dict[str, float] = {}
+        self.gate_weights: Dict[str, float] = {}
+        self._excl_mask = _build_exclusion_mask(self.grid_size, radius=1, device=self.device)
+
+    def _augment_support(self, support_imgs: torch.Tensor) -> torch.Tensor:
+        if not self.cfg.support_rotations or support_imgs.shape[0] > 2:
+            return support_imgs
+        augmented = [support_imgs]
+        for k_rot in (1, 2, 3):
+            augmented.append(torch.rot90(support_imgs, k=k_rot, dims=(-2, -1)))
+        return torch.cat(augmented, dim=0)
+
+    def _internal_self_match(
+        self,
+        per_shot_tokens: List[torch.Tensor],
+        metric: str,
+    ) -> Tuple[float, float]:
+        """Compute normal residual (mu, sigma) via Leave-One-Shot-Out (K>=2) or Non-Local Self-Match (K=1)."""
+        k_shots = len(per_shot_tokens)
+        residuals = []
+
+        if k_shots >= 2:
+            for idx in range(k_shots):
+                query = per_shot_tokens[idx]  # (N, D)
+                others = torch.cat(
+                    [per_shot_tokens[j] for j in range(k_shots) if j != idx], dim=0
+                )
+                if metric == "cosine":
+                    r = _knn_cosine_distance(query, others, self.cfg.knn_k)
+                else:
+                    r = _knn_l2_distance(query, others, self.cfg.knn_k)
+                residuals.append(r)
+        else:
+            # K=1: non-local self-match excluding immediate 3x3 spatial neighborhood
+            tokens = per_shot_tokens[0]  # (N, D)
+            if metric == "cosine":
+                dmat = 1.0 - torch.matmul(tokens, tokens.T)
+            else:
+                dmat = torch.cdist(tokens.float(), tokens.float(), p=2.0)
+            dmat = dmat.masked_fill(self._excl_mask, float("inf"))
+            k_eff = min(self.cfg.knn_k, tokens.shape[0] - 9)
+            r = torch.topk(dmat, k=max(1, k_eff), dim=-1, largest=False).values.mean(dim=-1)
+            residuals.append(r)
+
+        all_r = torch.cat(residuals, dim=0).float()
+        mu = float(all_r.mean().item())
+        std = float(all_r.std(unbiased=False).item())
+        q95 = float(torch.quantile(all_r, 0.95).item())
+        sigma = max(std, (q95 - mu) / 1.645)
+        return mu, sigma
+
+    @torch.no_grad()
+    def fit_features(
+        self,
+        sem_grids: torch.Tensor,
+        spec_out: Optional[Dict[str, object]] = None,
+    ) -> "SpecGateAD":
+        """Enroll pre-extracted features from K normal shots (identical math to .fit())."""
+        sem_grids = sem_grids.to(self.device, dtype=torch.float32)
+        k_shots = sem_grids.shape[0]
+        sem_per_shot = [sem_grids[i].reshape(-1, sem_grids.shape[-1]) for i in range(k_shots)]
+        self.sem_bank = torch.cat(sem_per_shot, dim=0)  # (K*G*G, D)
+        self.sem_stats = self._internal_self_match(sem_per_shot, metric="cosine")
+
+        self.spec_banks = {}
+        self.spec_stats = {}
+        self.noise_floors = {}
+        self.gate_weights = {}
+
+        if self.cfg.use_spectral:
+            if spec_out is None:
+                raise ValueError("spec_out is required when use_spectral=True")
+            subband_grids = spec_out["subband_grids"]
+
+            raw_floors = {}
+            for name in SUBBAND_NAMES:
+                grid = subband_grids[name].to(self.device, dtype=torch.float32)  # (K, G, G, 3)
+                per_shot = [grid[i].reshape(-1, 3) for i in range(k_shots)]
+                self.spec_banks[name] = torch.cat(per_shot, dim=0)
+
+                mu, sigma = self._internal_self_match(per_shot, metric="l2")
+                self.spec_stats[name] = (mu, sigma)
+                bank = self.spec_banks[name]
+                centered = bank - bank.mean(dim=0, keepdim=True)
+                band_spread = float(torch.sqrt((centered * centered).sum(dim=-1).mean() + 1e-12).item())
+                raw_floors[name] = (mu + sigma) / (band_spread + 0.05)
+
+            self.noise_floors = raw_floors
+
+            if self.cfg.use_variance_gate:
+                floor_vals = torch.tensor(
+                    [raw_floors[name] for name in SUBBAND_NAMES],
+                    device=self.device,
+                    dtype=torch.float32,
+                )
+                norm_floors = floor_vals / (floor_vals.mean() + 1e-6)
+                weights = torch.softmax(-self.cfg.gate_temperature * norm_floors, dim=0)
+                self.gate_weights = {
+                    name: float(weights[i].item()) for i, name in enumerate(SUBBAND_NAMES)
+                }
+            else:
+                uniform = 1.0 / len(SUBBAND_NAMES)
+                self.gate_weights = {name: uniform for name in SUBBAND_NAMES}
+        else:
+            self.gate_weights = {name: 0.0 for name in SUBBAND_NAMES}
+
+        return self
+
+    @torch.no_grad()
+    def fit(self, support_images: torch.Tensor) -> "SpecGateAD":
+        """Enroll K normal reference images (K >= 1) and calibrate Variance Gates.
+
+        Args:
+            support_images: Tensor of shape (K, 3, H, W) with values in [0, 1].
+        """
+        imgs = self._augment_support(support_images.to(self.device, dtype=torch.float32))
+        sem_grids = self.semantic(imgs)
+        spec_out = self.spectral(imgs) if self.cfg.use_spectral else None
+        return self.fit_features(sem_grids, spec_out)
+
+    def memory_footprint_mb(self) -> float:
+        """Report exact memory bank storage in MB (FP16 semantic + FP32 spectral)."""
+        total_bytes = 0
+        if self.sem_bank is not None:
+            # FP16 storage for semantic memory bank
+            total_bytes += self.sem_bank.numel() * 2
+        for bank in self.spec_banks.values():
+            total_bytes += bank.numel() * 4
+        return total_bytes / (1024.0 * 1024.0)
+
+    @torch.no_grad()
+    def predict_features(
+        self,
+        sem_grids: torch.Tensor,
+        spec_out: Dict[str, object],
+        out_size: Tuple[int, int],
+    ) -> Dict[str, torch.Tensor]:
+        """Score a batch from pre-extracted features (identical math to .predict())."""
+        if self.sem_bank is None:
+            raise RuntimeError("Call .fit() or .fit_features() before .predict().")
+
+        sem_grids = sem_grids.to(self.device, dtype=torch.float32)
+        b = sem_grids.shape[0]
+        g = self.grid_size
+
+        sem_flat = sem_grids.reshape(b * g * g, -1)
+        sem_dist = _knn_cosine_distance(sem_flat, self.sem_bank, self.cfg.knn_k).view(b, g, g)
+        mu_s, sig_s = self.sem_stats
+        z_sem = torch.clamp(
+            (sem_dist - mu_s) / (max(sig_s, self.cfg.zscore_sigma_floor)),
+            min=0.0,
+        )
+
+        z_spec = torch.zeros_like(z_sem)
+        if self.cfg.use_spectral:
+            subband_grids = spec_out["subband_grids"]
+            for name in SUBBAND_NAMES:
+                w_b = self.gate_weights[name]
+                if w_b <= 0.0:
+                    continue
+                q_flat = subband_grids[name].to(self.device, dtype=torch.float32).reshape(b * g * g, 3)
+                d_b = _knn_l2_distance(q_flat, self.spec_banks[name], self.cfg.knn_k).view(b, g, g)
+                mu_b, sig_b = self.spec_stats[name]
+                z_b = torch.clamp(
+                    (d_b - mu_b) / (max(sig_b, self.cfg.zscore_sigma_floor)),
+                    min=0.0,
+                )
+                if self.cfg.spectral_z_cap > 0.0:
+                    z_b = self.cfg.spectral_z_cap * torch.tanh(z_b / self.cfg.spectral_z_cap)
+                z_spec = z_spec + w_b * z_b
+
+            coarse = self.cfg.fusion_alpha * z_sem + (1.0 - self.cfg.fusion_alpha) * z_spec
+        else:
+            coarse = z_sem
+
+        reflectance = spec_out["reflectance"].to(self.device, dtype=torch.float32)
+        level1_details = {
+            k: v.to(self.device, dtype=torch.float32) for k, v in spec_out["level1_details"].items()
+        }
+        refined = self.refiner(
+            coarse_map=coarse.unsqueeze(1),
+            reflectance=reflectance,
+            level1_details=level1_details,
+            gate_weights=self.gate_weights,
+            out_size=out_size,
+        ).squeeze(1)
+
+        coarse_up = F.interpolate(
+            coarse.unsqueeze(1), size=out_size, mode="bilinear", align_corners=False
+        )
+        sigma_out = self.cfg.gaussian_sigma_fallback * (min(out_size) / float(self.cfg.spectral_size))
+        coarse_smooth = _fast_gaussian_blur(coarse_up, sigma=max(1.0, sigma_out)).squeeze(1)
+        flat_map = coarse_smooth.reshape(b, -1)
+        top_k_px = max(1, int(round(flat_map.shape[1] * self.cfg.image_score_top_q)))
+        img_scores = torch.topk(flat_map, k=top_k_px, dim=-1).values.mean(dim=-1)
+
+        return {
+            "anomaly_maps": refined,
+            "image_scores": img_scores,
+            "coarse_maps": coarse,
+            "semantic_maps": z_sem,
+            "spectral_maps": z_spec,
+        }
+
+    @torch.no_grad()
+    def predict(
+        self,
+        query_images: torch.Tensor,
+        out_size: Optional[Tuple[int, int]] = None,
+    ) -> Dict[str, torch.Tensor]:
+        """Score a batch of query images.
+
+        Args:
+            query_images: Tensor (B, 3, H, W) in [0, 1].
+            out_size: Optional (H_out, W_out); defaults to input (H, W).
+        """
+        imgs = query_images.to(self.device, dtype=torch.float32)
+        _, _, h_in, w_in = imgs.shape
+        target_size = out_size or (h_in, w_in)
+        sem_grids = self.semantic(imgs)
+        spec_out = self.spectral(imgs)
+        return self.predict_features(sem_grids, spec_out, out_size=target_size)
+
+    @torch.no_grad()
+    def benchmark_latency_ms(
+        self,
+        sample_image: torch.Tensor,
+        warmup: int = 5,
+        runs: int = 30,
+    ) -> float:
+        """Measure average single-image inference latency in milliseconds."""
+        x = sample_image[:1].to(self.device)
+        for _ in range(warmup):
+            _ = self.predict(x)
+        if self.device.type == "cuda":
+            torch.cuda.synchronize()
+        t0 = time.perf_counter()
+        for _ in range(runs):
+            _ = self.predict(x)
+        if self.device.type == "cuda":
+            torch.cuda.synchronize()
+        return (time.perf_counter() - t0) * 1000.0 / runs

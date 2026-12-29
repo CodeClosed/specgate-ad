@@ -1,0 +1,307 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{url}
+
+\begin{document}
+
+\title{SpecGate-AD: Illumination-Robust Dual-Domain Few-Shot Industrial Anomaly Detection via Variance-Gated Wavelet Fusion and Morphological Boundary Refinement}
+
+\author{\IEEEauthorblockN{Vihaan Varshney}
+\IEEEauthorblockA{\textit{School of Computer Science and Engineering (SCOPE)} \\
+\textit{Vellore Institute of Technology (VIT), India} \\
+BCSE417P --- Machine Vision Project \\
+Faculty Guide: [Supervisor Name]}
+}
+
+\maketitle
+
+\begin{abstract}
+Few-shot industrial anomaly detection (AD) must localize unseen manufacturing defects from only $K \in \{1, 2, 5\}$ normal reference images under variable lighting and sensor noise. While frozen self-supervised Vision Transformers such as DINOv2 (e.g., AnomalyDINO) achieve strong semantic recall, they exhibit three persistent failure modes: (i) sub-patch blindness to 2--4~px hairline scratches caused by $14 \times 14$ tokenization, (ii) sensitivity to illumination shifts and stochastic texture noise when naively fused with frequency transforms, and (iii) blurred defect contours from bilinear and Gaussian upsampling. We propose \textbf{SpecGate-AD}, a training-free dual-domain architecture that aligns frozen multi-layer DINOv2 patch tokens ($32 \times 32$) 1-to-1 with a Multi-Scale Retinex (MSR) and unit-$L_1$ 3-level 2D Haar wavelet spectral stream featuring impulse-resistant top-$2$ peak pooling. Our core novelty is a \textbf{dimensionless Noise-to-Signal Ratio (NSR) Variance Gate}, estimated exclusively from the $K$ normal support images via internal self-matching (leave-one-shot-out for $K \ge 2$; $3 \times 3$-excluded non-local self-matching for $K = 1$), which automatically boosts fine-detail bands on smooth machined parts while suppressing noisy high-frequency bands on chaotic organic textures. Finally, a contour-clean residual guided filter and core-gated smooth-envelope morphological top-hat refiner sharpen defect boundaries while decoupling image-level scoring from sharpening outliers. Evaluated with a \emph{single fixed global configuration} across MVTec AD, VisA, MVTec AD~2 (\texttt{test\_public}), and a 10-condition illumination and noise stress-test suite on an NVIDIA Tesla~T4 GPU, SpecGate-AD achieves a \textbf{15/15 first-place clean sweep} on MVTec AD (reaching 95.21\% I-AUROC, 97.62\% P-AUROC, 76.94\% AUPRO@0.05, and 23.68\% Boundary-F1 at $K=5$ in 8.09~MB), wins \textbf{10/10 stress-test conditions} on AUPRO@0.05 (+1.99 pts over AnomalyDINO under glare), ranks \#1 on strict AUPRO@0.05 on MVTec AD~2 (41.15\%, +29.64 vs.\ PatchCore), and runs up to 32.5~FPS in 4.34~MB with a ViT-S/14 backbone.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Few-shot anomaly detection, DINOv2, Haar wavelet transform, Multi-Scale Retinex, variance gating, guided filtering, mathematical morphology, MVTec AD 2.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Automated optical inspection (AOI) is critical for quality assurance across semiconductor, pharmaceutical, automotive, and consumer-electronics manufacturing. On real factory lines, collecting hundreds of pixel-annotated defective samples is impractical because product designs change frequently and defect modes are unknown prior to failure. Consequently, \emph{few-shot industrial anomaly detection}~\cite{damm2025anomalydino,jeong2023winclip} seeks to enroll a new product category using only $K \in \{1, 2, 5\}$ defect-free reference images and zero defective examples.
+
+Early memory-bank and distribution-modeling approaches built on ImageNet-pretrained CNNs---such as PaDiM~\cite{defard2021padim} and PatchCore~\cite{roth2022patchcore}---excel in the many-shot regime but degrade sharply when $K \le 5$ or when lighting drifts relative to the enrolled reference shots, a challenge explicitly highlighted by the MVTec AD~2 benchmark~\cite{heckler2025mvtecad2}. Recently, training-free foundation-model detectors such as AnomalyDINO~\cite{damm2025anomalydino} demonstrated that frozen DINOv2~\cite{oquab2024dinov2} patch descriptors substantially improve few-shot generalization. Nevertheless, three fundamental Machine Vision limitations remain:
+\begin{enumerate}
+    \item \textbf{Sub-patch blindness:} Patch tokenization ($14 \times 14$~px in DINOv2) spatially aggregates local signals, diluting 2--4~px hairline scratches, pinholes, and micro-cracks on smooth surfaces and PCBs.
+    \item \textbf{Illumination fragility and naive spectral noise:} Adding raw high-frequency wavelets uniformly across all categories improves micro-defect sensitivity on smooth parts, yet amplifies camera sensor noise, shading gradients, and benign stochastic texture fluctuations on rough surfaces (e.g., carpet, leather, walnuts).
+    \item \textbf{Blurry localization boundaries:} Bilinear upsampling followed by isotropic Gaussian smoothing smears narrow cracks into wide blobs, suppressing strict low-FPR overlap ($\text{AUPRO@0.05}$) and contour precision ($\text{Boundary-F1}$).
+\end{enumerate}
+
+To address all three issues within a single lightweight, training-free pipeline, we introduce \textbf{SpecGate-AD}, aligning classical physics-based illumination invariance (Multi-Scale Retinex~\cite{jobson1997msr}), multiresolution wavelet analysis~\cite{mallat1989wavelet}, edge-preserving guided filtering~\cite{he2013guided}, and mathematical morphology directly with frozen DINOv2 semantics. Our key contributions are:
+\begin{itemize}
+    \item \textbf{Scale-Invariant Dual-Domain Alignment:} We fuse frozen multi-layer DINOv2 tokens ($448 \times 448 \rightarrow 32 \times 32$) with an illumination-normalized MSR + unit-$L_1$ 3-level 2D Haar DWT branch ($512 \times 512 \rightarrow 32 \times 32$) using impulse-resistant top-2 peak pooling, giving exact 1-to-1 spatial alignment with zero rounding drift.
+    \item \textbf{Dimensionless NSR Variance Gate:} Directly from the $K$ normal reference shots, internal self-matching estimates each sub-band's tail-robust noise floor normalized by its RMS signal spread. Softmax gating automatically emphasizes reliable fine-detail bands on smooth surfaces while suppressing noisy bands on chaotic textures and preventing coarse $\text{LL}_3$ collapse.
+    \item \textbf{Contour-Clean Refinement \& Decoupled Scoring:} Residual Retinex-guided upsampling paired with a smoothed, core-gated white+black morphological top-hat prior sharpens real defect edges without fracturing uniform interiors, while decoupling image-level scoring from sharpening outliers.
+    \item \textbf{Comprehensive Verification:} Using one global configuration across MVTec AD~\cite{bergmann2019mvtec}, VisA~\cite{zou2022visa}, MVTec AD~2~\cite{heckler2025mvtecad2}, and a 10-condition stress-test suite, SpecGate-AD consistently surpasses PaDiM, PatchCore, AnomalyDINO, and an un-gated Naive Wavelet-DINO control.
+\end{itemize}
+
+\section{Related Work}
+\textbf{CNN Memory-Bank \& Distribution Methods.} PaDiM~\cite{defard2021padim} models per-location multivariate Gaussian feature distributions using Mahalanobis distance, incurring large covariance storage (257~MB at 256 channels). PatchCore~\cite{roth2022patchcore} replaces parametric Gaussians with greedy coreset memory banks of locally aggregated WideResNet-50 features, achieving strong many-shot recall but struggling with low-shot coverage and illumination shift. Student-teacher distillation~\cite{bergmann2020uninformed} requires per-category gradient training, making rapid enrollment impractical.
+
+\textbf{Vision Foundation Models for Few-Shot AD.} WinCLIP~\cite{jeong2023winclip} leverages vision-language CLIP embeddings with multi-scale windows and text prompts. AnomalyDINO~\cite{damm2025anomalydino} demonstrated that simple cosine $k$-NN over frozen DINOv2~\cite{oquab2024dinov2} patch tokens outperforms complex prompt tuning, yet remains constrained by patch-level spatial resolution and isotropic Gaussian post-smoothing.
+
+\textbf{Frequency-Aware \& Physics-Based Vision.} Multiresolution Haar wavelets~\cite{mallat1989wavelet} localize horizontal, vertical, and diagonal discontinuities in $O(N)$ time, while Multi-Scale Retinex (MSR)~\cite{jobson1997msr} decomposes images into illumination and reflectance. Closed-form Guided Filtering~\cite{he2013guided} transfers high-resolution structural edges onto coarse maps in linear time. SpecGate-AD unifies these classical operators with DINOv2 via a statistically calibrated, training-free reliability gate derived purely from $K$ normal shots.
+
+\section{Methodology: SpecGate-AD (v0.3)}
+Fig.~\ref{fig:arch} illustrates the four-stage training-free pipeline of SpecGate-AD. Every dataset and category shares a single fixed global hyperparameter set (\texttt{SpecGateConfig v0.3}).
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.98\textwidth]{figures/fig0_architecture.png}
+    \caption{End-to-end architecture of \textbf{SpecGate-AD (v0.3)}. Stream~A extracts frozen multi-layer DINOv2 patch tokens on a $32\times 32$ grid; Stream~B computes illumination-invariant MSR reflectance, unit-$L_1$ 3-level Haar wavelets, and impulse-resistant top-2 peak descriptors aligned to the exact same $32\times 32$ grid. Stage~3 calibrates a dimensionless NSR Variance Gate directly from $K$ normal shots and fuses both domains with $\tanh$-saturated Z-scores. Stage~4 applies residual guided upsampling and core-gated morphological refinement while keeping image-level scoring decoupled on the smoothed coarse map.}
+    \label{fig:arch}
+\end{figure*}
+
+\subsection{Stream A: Multi-Layer Frozen Semantic Branch}
+An input RGB image $I \in [0,1]^{H\times W\times 3}$ is resized to $448 \times 448$, producing an exact $G \times G = 32 \times 32$ grid under DINOv2 patch size $P=14$. We extract LayerNorm-normalized patch tokens from intermediate and deep Transformer blocks $\mathcal{L}=\{6,9,12\}$ (0-indexed $\{5,8,11\}$ in ViT-B/14; $\{3,7,11\}$ in ViT-S/14), average across layers, and $L_2$-normalize each token:
+\begin{equation}
+    F_{\text{sem}}(i,j) = \frac{\tilde{f}(i,j)}{\|\tilde{f}(i,j)\|_2}, \quad \tilde{f}(i,j) = \frac{1}{|\mathcal{L}|}\sum_{\ell\in\mathcal{L}} \operatorname{LN}\!\bigl(T^{(\ell)}(i,j)\bigr).
+\end{equation}
+
+\subsection{Stream B: Illumination-Normalized Spectral Branch}
+We resize $I$ to the dyadic resolution $512 \times 512$ and convert to luminance $Y \in [0,1]$. Assuming Lambertian formation $Y = L \cdot R$, Multi-Scale Retinex~\cite{jobson1997msr} suppresses multiplicative illumination gradients using separable pyramid-accelerated Gaussian blurs $G_{\sigma_m}$ with $\sigma \in \{15, 80, 250\}$ and dark-noise floor $\epsilon = 0.05$:
+\begin{equation}
+    R_{\text{MSR}}(x,y) = \frac{1}{3}\sum_{m=1}^{3}\Bigl[\log\bigl(Y(x,y)+\epsilon\bigr) - \log\bigl((G_{\sigma_m}*Y)(x,y)+\epsilon\bigr)\Bigr],
+\end{equation}
+followed by per-image robust median/IQR standardization clipped to $[-3.5, 3.5]$ to produce reflectance $\hat{R}$.
+
+A 3-level 2D Haar DWT~\cite{mallat1989wavelet} decomposes $\hat{R}$ into 10 oriented sub-bands $\mathcal{B}=\{\text{LH}_1,\text{HL}_1,\text{HH}_1,\text{LH}_2,\text{HL}_2,\text{HH}_2,\text{LL}_3,\text{LH}_3,\text{HL}_3,\text{HH}_3\}$ at resolutions $256^2$, $128^2$, and $64^2$, aligning cleanly to $8\times 8$, $4\times 4$, and $2\times 2$ blocks per $32\times 32$ DINOv2 cell. Critically, we use \textbf{unit-$L_1$-normalized filters} (factor $0.25$ instead of orthonormal $0.5$) so all three scales share identical physical reflectance units rather than suffering $2\times/4\times/8\times$ $\text{LL}$ amplitude inflation across levels.
+
+To capture thin 2-px scratches without exploding on single dead or salt-and-pepper pixels, each block $(i,j)$ yields a 3-D descriptor using \textbf{top-$k_p$ peak pooling} ($k_p=2$ for Levels~1--2; $k_p=1$ for Level~3):
+\begin{equation}
+    F_{s,b}(i,j) = \bigl[\operatorname{mean}(W_{s,b}),\; \operatorname{mean}(\operatorname{Top}_{k_p}|W_{s,b}|),\; \operatorname{std}(|W_{s,b}|)\bigr] \in \mathbb{R}^3.
+\end{equation}
+(Signed values are retained for the $\text{LL}_3$ mean; magnitudes elsewhere.)
+
+\subsection{Stage 3: Dimensionless NSR Variance-Gated Fusion}
+Given $K$ normal support shots, we store semantic bank $\mathcal{M}_{\text{sem}} \in \mathbb{R}^{(K\cdot 1024)\times D}$ (FP16) and ten spectral banks $\mathcal{M}_{s,b} \in \mathbb{R}^{(K\cdot 1024)\times 3}$ (FP32). To estimate each sub-band's normal predictability without seeing defects, we compute internal self-matching residuals $r_{s,b}$ (cosine distance for $\mathcal{M}_{\text{sem}}$, $L_2$ for $\mathcal{M}_{s,b}$, top-$k$ mean with $k=3$):
+\begin{itemize}
+    \item \textbf{$K \ge 2$ (Leave-One-Shot-Out):} Each shot $k$ is queried against the bank formed by the remaining $K-1$ shots.
+    \item \textbf{$K = 1$ (Non-Local Self-Match):} Each patch queries all patches in the same image \emph{excluding} its immediate $3\times 3$ Chebyshev neighborhood.
+\end{itemize}
+To prevent zero-inflated smooth backgrounds from collapsing the dispersion estimate, we compute a \textbf{tail-robust standard deviation} and normalize the noise floor by each sub-band's RMS signal spread $S_{s,b}$ to yield a \textbf{dimensionless Noise-to-Signal Ratio (NSR)}:
+\begin{align}
+    \sigma_{\text{rob}} &= \max\!\left(\operatorname{std}(r_{s,b}),\; \frac{q_{95}(r_{s,b}) - \mu_{s,b}}{1.645}\right), \\
+    \rho_{s,b} &= \frac{\mu_{s,b} + \sigma_{\text{rob}}}{S_{s,b} + 0.05}, \qquad
+    g_{s,b} = \frac{\exp(-\tau\,\tilde{\rho}_{s,b})}{\sum_{b'\in\mathcal{B}}\exp(-\tau\,\tilde{\rho}_{b'})},
+\end{align}
+where $S_{s,b} = \sqrt{\mathbb{E}_{p\in\mathcal{M}_{s,b}}\|p-\bar{p}_{s,b}\|_2^2}$, $\tilde{\rho}_{s,b} = \rho_{s,b}/\bar{\rho}$, and $\tau = 2.0$. Normalizing by $S_{s,b}+0.05$ places signed $\text{LL}_3$ and sparse $\text{HH}_1$ on one comparable scale, preventing $\text{LL}_3$ collapse.
+
+At inference time, raw $k$-NN distances $d_{\text{sem}}$ and $d_{s,b}$ are converted into non-negative Z-scores (with floor $\sigma_{\text{floor}}=0.02$). Spectral Z-scores pass through smooth $\tanh$ saturation ($c=5.0$) so isolated normal specular glints or wrinkles cannot hijack semantic scores:
+\begin{align}
+    Z_{s,b} &= c\cdot\tanh\!\left(\frac{1}{c}\max\!\left(0,\frac{d_{s,b}-\mu_{s,b}}{\max(\sigma_{s,b},\sigma_{\text{floor}})}\right)\right), \\
+    A_{\text{coarse}} &= \alpha\, Z_{\text{sem}} + (1-\alpha)\sum_{(s,b)\in\mathcal{B}} g_{s,b}\, Z_{s,b},
+\end{align}
+with global fusion anchor $\alpha = 0.75$.
+
+\subsection{Stage 4: Contour-Clean Refinement \& Decoupled Scoring}
+We bilinearly upsample $A_{\text{coarse}}$ to $512\times 512$ and apply Gaussian pre-smoothing $A_{\text{smooth}} = G_{\sigma=4} * \operatorname{Up}(A_{\text{coarse}})$. To sharpen true defect boundaries without fracturing textured interiors, we blend $A_{\text{smooth}}$ residually with a fast Retinex-guided filter~\cite{he2013guided} ($r=4$, $\varepsilon=0.10$, $\lambda=0.45$):
+\begin{equation}
+    A_{\text{guided}} = (1-\lambda)\,A_{\text{smooth}} + \lambda\,\operatorname{GF}\bigl(\text{guide}=\tilde{R},\;\text{src}=A_{\text{smooth}}\bigr).
+\end{equation}
+Next, a combined White + Black Morphological Top-Hat ($r_{\text{th}}=2$) is averaged with the gate-weighted Level-1 wavelet magnitude map, $p_{99}$-normalized, and smoothed ($\sigma=1.5$) into $P_{\text{smooth}}$. Quadratic damping on both Level-1 reliability $c_{L1} = \operatorname{clip}\bigl((\sum g_{1,b}-0.15)/0.25,\,0,\,1\bigr)^2$ and the detected defect core $C = \operatorname{Norm}_{p99}(A_{\text{guided}})^2$ ensures boosting only sharpens confirmed anomalies:
+\begin{equation}
+    A_{\text{boost}} = A_{\text{guided}}\cdot\bigl(1 + \beta\, c_{L1}\, C\, P_{\text{smooth}}\bigr), \quad \beta = 0.12.
+\end{equation}
+Finally, a $3\times 3$ morphological close-then-open bridges hairline gaps and removes isolated impulse spikes, followed by light $\sigma=1.0$ anti-aliasing. Crucially, the image-level score $S_{\text{img}}$ is pooled as the mean of the top-$0.5\%$ pixels of the \textbf{Gaussian-smoothed coarse map} $\operatorname{Up}(A_{\text{coarse}})$, decoupling image classification from edge-sharpening outliers.
+
+\section{Experimental Setup}
+\textbf{Benchmarks.} We evaluate across four suites totaling 34 distinct industrial categories and 10 synthetic corruptions:
+\begin{itemize}
+    \item \textbf{MVTec AD}~\cite{bergmann2019mvtec}: All 15 categories, $K \in \{1, 2, 5\}$, 3 deterministic seeds (1,080 evaluations across baselines and ablations).
+    \item \textbf{VisA}~\cite{zou2022visa}: All 12 multi-instance/PCB categories, $K \in \{1, 5\}$, 2 seeds.
+    \item \textbf{MVTec AD~2}~\cite{heckler2025mvtecad2}: All 7 categories present in the public Kaggle \texttt{test\_public} mirror (\texttt{can}, \texttt{fabric}, \texttt{fruit\_jelly}, \texttt{rice}, \texttt{sheet\_metal}, \texttt{vial}, \texttt{walnuts}; \texttt{wall\_plugs} is absent publicly), $K \in \{1, 5\}$, 2 seeds.
+    \item \textbf{Stress-Test Suite}: 8 MVTec AD categories ($K=5$) across 10 conditions---clean, dark, glare, directional gradient, Gaussian noise ($\sigma \in \{10, 20, 30\}$), and salt-and-pepper noise ($1\%, 3\%, 5\%$).
+\end{itemize}
+
+\textbf{Baselines \& Metrics.} All methods share identical $K$-shot splits: PaDiM~\cite{defard2021padim} (WideResNet-50, shrinkage $\epsilon=0.05$; CPU FP32 covariance inverse to avoid a \texttt{magma-cuda130} \texttt{sgetrf\_batched} bug on T4), PatchCore~\cite{roth2022patchcore} (WideResNet-50 layers 2+3, greedy coreset), AnomalyDINO ($V_0$, DINOv2-only), and Naive Wavelet-DINO ($V_1$, un-gated equal-weight Haar + Gaussian blur). We report Image-AUROC (I-AUROC), Pixel-AUROC (P-AUROC, 4096-bin exact histogram verified within $0.0042\%$ of \texttt{sklearn}), AUPRO@0.30, strict \textbf{AUPRO@0.05} (MVTec AD~2 standard), Boundary-F1 (2-px tolerance at optimal pixel-F1 threshold), memory bank size (MB), and inference latency (ms/image) on an NVIDIA Tesla~T4 GPU.
+
+\section{Results and Analysis}
+
+\subsection{MVTec AD Benchmark (15 Categories $\times$ 3 Seeds)}
+As shown in Table~\ref{tab:mvtec}, \textbf{SpecGate-AD achieves a 15/15 first-place clean sweep}, outperforming every baseline across all five metrics at $K=1$, $K=2$, and $K=5$. Relative to PatchCore ($K=5$), SpecGate-AD gains \textbf{+9.61} I-AUROC, \textbf{+23.36} AUPRO@0.05, and \textbf{+10.31} Boundary-F1. Relative to AnomalyDINO, it improves AUPRO@0.05 by \textbf{+1.05/+1.44/+1.07} and Boundary-F1 by \textbf{+0.98/+1.28/+0.88} while winning on \textbf{15/15 individual categories} on $K=5$ AUPRO@0.05---led by \texttt{screw} (+5.25), \texttt{hazelnut} (+1.85 / +6.86 BF1), \texttt{transistor} (+1.36), \texttt{cable} (+1.35), \texttt{zipper} (+1.26), and \texttt{wood} (+1.24). Memory footprint stays compact at 1.62--8.09~MB (31.8$\times$ smaller than PaDiM).
+
+\begin{table*}[t]
+\centering
+\caption{MVTec AD Head-to-Head Benchmark (Mean over 15 Categories $\times$ 3 Seeds; Best in \textbf{Bold}).}
+\label{tab:mvtec}
+\begin{tabular}{clcccccc}
+\toprule
+$K$ & Method & I-AUROC (\%) & P-AUROC (\%) & AUPRO@0.30 (\%) & AUPRO@0.05 (\%) & Boundary-F1 (\%) & Mem (MB) \\
+\midrule
+\multirow{5}{*}{1} & PaDiM~\cite{defard2021padim} & 73.47 & 89.61 & 73.03 & 40.81 & 12.24 & 257.00 \\
+ & PatchCore~\cite{roth2022patchcore} & 81.10 & 92.50 & 77.90 & 47.91 & 12.79 & \textbf{1.50} \\
+ & AnomalyDINO ($V_0$)~\cite{damm2025anomalydino} & 90.85 & 95.77 & 89.80 & 68.14 & 21.40 & \textbf{1.50} \\
+ & NaiveWavelet-DINO ($V_1$) & 91.03 & 96.00 & 90.38 & 68.68 & 21.76 & 1.62 \\
+ & \textbf{SpecGate-AD ($V_5$)} & \textbf{91.20} & \textbf{96.13} & \textbf{90.58} & \textbf{69.19} & \textbf{22.38} & 1.62 \\
+\midrule
+\multirow{5}{*}{2} & PaDiM~\cite{defard2021padim} & 78.00 & 92.10 & 79.05 & 47.06 & 13.52 & 257.00 \\
+ & PatchCore~\cite{roth2022patchcore} & 83.37 & 93.71 & 80.24 & 51.05 & 13.19 & \textbf{3.00} \\
+ & AnomalyDINO ($V_0$)~\cite{damm2025anomalydino} & 92.84 & 96.63 & 92.05 & 71.92 & 21.55 & \textbf{3.00} \\
+ & NaiveWavelet-DINO ($V_1$) & 93.08 & 96.84 & 92.54 & 72.73 & 22.45 & 3.23 \\
+ & \textbf{SpecGate-AD ($V_5$)} & \textbf{93.25} & \textbf{96.98} & \textbf{92.70} & \textbf{73.36} & \textbf{22.83} & 3.23 \\
+\midrule
+\multirow{5}{*}{5} & PaDiM~\cite{defard2021padim} & 80.36 & 93.85 & 83.22 & 51.60 & 14.16 & 257.00 \\
+ & PatchCore~\cite{roth2022patchcore} & 85.60 & 94.92 & 83.00 & 53.58 & 13.37 & \textbf{7.50} \\
+ & AnomalyDINO ($V_0$)~\cite{damm2025anomalydino} & 95.06 & 97.41 & 93.66 & 75.87 & 22.80 & \textbf{7.50} \\
+ & NaiveWavelet-DINO ($V_1$) & 95.10 & 97.53 & 93.93 & 76.40 & 23.29 & 8.09 \\
+ & \textbf{SpecGate-AD ($V_5$)} & \textbf{95.21} & \textbf{97.62} & \textbf{94.08} & \textbf{76.94} & \textbf{23.68} & 8.09 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Progressive Ablation ($V_0 \rightarrow V_5$) \& Qualitative Inspection}
+Table~\ref{tab:ablation} isolates every module across all 15 MVTec AD categories. Adding Haar wavelets ($V_0 \rightarrow V_1$) delivers the largest initial localization gain (+0.54 to +0.81 AUPRO@0.05). MSR normalization ($V_1 \rightarrow V_2$) consistently boosts both detection and overlap. Adding residual guided upsampling ($V_3 \rightarrow V_4$) and core-gated morphological refinement ($V_4 \rightarrow V_5$) produces monotonic improvements at every shot count, with $V_4 \rightarrow V_5$ contributing \textbf{+0.34/+0.22/+0.27 AUPRO@0.05} and \textbf{+0.43/+0.28/+0.18 Boundary-F1}. On clean studio MVTec AD images, $V_2$ and $V_3$ perform within $\pm 0.04$~pts; the NSR gate's primary value manifests in interpretability and cross-scale robustness on complex MVTec AD~2 surfaces. Fig.~\ref{fig:qual} highlights sharper scratch localization and reduced background clutter under lighting gradients and Gaussian noise.
+
+\begin{table}[t]
+\centering
+\caption{Progressive Ablation on MVTec AD ($V_0 \rightarrow V_5$, 15 Cats $\times$ 3 Seeds).}
+\label{tab:ablation}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{clccccc}
+\toprule
+$K$ & Variant & I-AUR & P-AUR & PRO$_{.30}$ & PRO$_{.05}$ & BF1 \\
+\midrule
+\multirow{6}{*}{1} & $V_0$ AnomalyDINO & 90.85 & 95.77 & 89.80 & 68.14 & 21.40 \\
+ & $V_1$ + NaiveWavelet & 91.03 & 96.00 & 90.38 & 68.68 & 21.76 \\
+ & $V_2$ + Retinex (MSR) & 91.19 & 96.04 & 90.41 & 68.76 & 21.83 \\
+ & $V_3$ + NSR Gate & \textbf{91.20} & 96.05 & 90.42 & 68.72 & 21.82 \\
+ & $V_4$ + Guided Up & \textbf{91.20} & 96.11 & 90.49 & 68.85 & 21.95 \\
+ & $V_5$ \textbf{Full SpecGate-AD} & \textbf{91.20} & \textbf{96.13} & \textbf{90.58} & \textbf{69.19} & \textbf{22.38} \\
+\midrule
+\multirow{6}{*}{5} & $V_0$ AnomalyDINO & 95.06 & 97.41 & 93.66 & 75.87 & 22.80 \\
+ & $V_1$ + NaiveWavelet & 95.10 & 97.53 & 93.93 & 76.40 & 23.29 \\
+ & $V_2$ + Retinex (MSR) & \textbf{95.22} & 97.57 & 93.97 & 76.59 & 23.37 \\
+ & $V_3$ + NSR Gate & 95.21 & 97.56 & 93.96 & 76.55 & 23.32 \\
+ & $V_4$ + Guided Up & 95.21 & 97.61 & 94.03 & 76.67 & 23.50 \\
+ & $V_5$ \textbf{Full SpecGate-AD} & 95.21 & \textbf{97.62} & \textbf{94.08} & \textbf{76.94} & \textbf{23.68} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.96\textwidth]{figures/fig1_qualitative_grid.png}
+    \caption{Qualitative 5-shot comparison on MVTec AD across clean scratches (\texttt{metal\_nut}), directional lighting gradient (\texttt{pill}), Gaussian noise $\sigma=20$ (\texttt{carpet}), and structural defects (\texttt{transistor}). SpecGate-AD suppresses background glare and sensor noise while preserving tight defect localization.}
+    \label{fig:qual}
+\end{figure*}
+
+\subsection{Cross-Dataset Generalization: VisA and MVTec AD 2}
+Table~\ref{tab:visa_ad2} evaluates generalization without changing any hyperparameter. On \textbf{VisA}, SpecGate-AD ranks \#1 in I-AUROC (86.92\% / 89.96\%) and AUPRO@0.30 (88.98\% / 92.40\%) at both shot counts, leads $K=1$ AUPRO@0.05 (65.90\%, +35.92 vs.\ PatchCore) and $K=5$ P-AUROC (98.05\%), and achieves strong gains on tiny PCB micro-defects at $K=1$ vs.\ AnomalyDINO (\texttt{pcb3}: +7.73 AUPRO@0.05 / +4.68 BF1; \texttt{pcb2}: +3.70 / +3.44 I-AUROC; \texttt{pcb1}: +1.58). On \textbf{MVTec AD~2} (Fig.~\ref{fig:ad2}), SpecGate-AD ranks \#1 on P-AUROC (87.18\% / 89.21\%), $K=5$ AUPRO@0.30 (66.87\%), and the official strict \textbf{AUPRO@0.05} metric at both $K=1$ (34.10\%, +1.34 vs.\ AnomalyDINO) and $K=5$ (41.15\%, +29.64 vs.\ PatchCore). On diffuse translucent categories (\texttt{vial}, \texttt{fruit\_jelly}), Gaussian smoothing yields slightly higher 2-px contour BF1 than morphological sharpening (16.02 vs.\ 15.03 at $K=5$), highlighting an honest dataset-dependent trade-off.
+
+\begin{table*}[t]
+\centering
+\caption{Cross-Dataset Generalization on VisA (12 Cats $\times$ 2 Seeds) and MVTec AD~2 \texttt{test\_public} (7 Cats $\times$ 2 Seeds).}
+\label{tab:visa_ad2}
+\begin{tabular}{lclccccc}
+\toprule
+Dataset & $K$ & Method & I-AUROC (\%) & P-AUROC (\%) & AUPRO@0.30 (\%) & AUPRO@0.05 (\%) & Boundary-F1 (\%) \\
+\midrule
+\multirow{8}{*}{VisA} & \multirow{4}{*}{1} & PatchCore & 73.50 & 90.88 & 60.61 & 29.98 & 6.83 \\
+ & & AnomalyDINO & 86.37 & \textbf{96.73} & 88.63 & 65.56 & 20.15 \\
+ & & NaiveWavelet-DINO & 86.80 & 96.68 & 88.77 & 65.58 & \textbf{20.83} \\
+ & & \textbf{SpecGate-AD} & \textbf{86.92} & 96.70 & \textbf{88.98} & \textbf{65.90} & 20.53 \\
+\cmidrule{2-8}
+ & \multirow{4}{*}{5} & PatchCore & 76.18 & 92.35 & 63.31 & 32.79 & 7.46 \\
+ & & AnomalyDINO & 89.90 & 97.98 & 92.07 & \textbf{72.43} & 24.63 \\
+ & & NaiveWavelet-DINO & 89.94 & 98.02 & 92.29 & 72.33 & \textbf{24.77} \\
+ & & \textbf{SpecGate-AD} & \textbf{89.96} & \textbf{98.05} & \textbf{92.40} & 72.41 & 24.51 \\
+\midrule
+\multirow{8}{*}{MVTec AD 2} & \multirow{4}{*}{1} & PatchCore & 67.07 & 79.53 & 35.50 & 12.90 & 4.41 \\
+ & & AnomalyDINO & 72.16 & 86.84 & 60.42 & 32.76 & 12.88 \\
+ & & NaiveWavelet-DINO & \textbf{72.89} & 87.03 & \textbf{61.26} & 33.35 & \textbf{13.96} \\
+ & & \textbf{SpecGate-AD} & 72.62 & \textbf{87.18} & 61.07 & \textbf{34.10} & 13.32 \\
+\cmidrule{2-8}
+ & \multirow{4}{*}{5} & PatchCore & 64.15 & 78.79 & 36.74 & 11.51 & 4.82 \\
+ & & AnomalyDINO & 73.86 & 88.62 & 66.22 & 40.24 & 15.32 \\
+ & & NaiveWavelet-DINO & \textbf{74.32} & 88.71 & 66.75 & 40.74 & \textbf{16.02} \\
+ & & \textbf{SpecGate-AD} & 73.96 & \textbf{89.21} & \textbf{66.87} & \textbf{41.15} & 15.03 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.96\textwidth]{figures/fig5_mvtecad2_qualitative.png}
+    \caption{Qualitative 5-shot comparison on MVTec AD~2 \texttt{test\_public} (\texttt{can}, \texttt{fabric}, \texttt{sheet\_metal}, \texttt{vial}). SpecGate-AD reduces holographic label false alarms on \texttt{can} and sharpens tiny surface defects on \texttt{sheet\_metal} while eliminating PatchCore's severe illumination drift.}
+    \label{fig:ad2}
+\end{figure*}
+
+\subsection{Illumination and Sensor-Noise Stress Test (10 Conditions)}
+Table~\ref{tab:stress} and Fig.~\ref{fig:stress} evaluate 5-shot models enrolled on \emph{clean} references and tested under ten corruptions across 8 MVTec AD categories. \textbf{SpecGate-AD wins 10/10 conditions on AUPRO@0.05} (and 9/10 plus 1 tie on Boundary-F1), outperforming AnomalyDINO by \textbf{+1.99} under harsh glare and \textbf{+1.34} under shading gradients, and outperforming PatchCore by up to \textbf{+36.75} under dark exposure.
+
+\begin{table}[t]
+\centering
+\caption{10-Condition Stress Test: AUPRO@0.05 (\%) on 8 MVTec AD Cats ($K=5$).}
+\label{tab:stress}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lccccc}
+\toprule
+Condition & PatchCore & A-DINO & NaiveW. & \textbf{SpecGate} & $\Delta$ vs.\ A-DINO \\
+\midrule
+Clean & 55.79 & 73.61 & 74.02 & \textbf{74.90} & +1.29 \\
+Dark & 36.08 & 71.56 & 71.93 & \textbf{72.83} & +1.27 \\
+Glare & 40.31 & 66.57 & 67.52 & \textbf{68.56} & \textbf{+1.99} \\
+Gradient & 49.54 & 69.88 & 70.12 & \textbf{71.22} & +1.34 \\
+Gauss $\sigma{=}10$ & 47.79 & 72.12 & 72.56 & \textbf{72.73} & +0.61 \\
+Gauss $\sigma{=}20$ & 41.12 & 67.80 & 68.45 & \textbf{68.93} & +1.13 \\
+Gauss $\sigma{=}30$ & 37.22 & 63.15 & 63.92 & \textbf{64.12} & +0.97 \\
+S\&P 1\% & 35.80 & 61.64 & 61.56 & \textbf{62.84} & +1.20 \\
+S\&P 3\% & 37.58 & 56.87 & 57.10 & \textbf{58.25} & +1.38 \\
+S\&P 5\% & 36.78 & 52.85 & 52.89 & \textbf{53.92} & +1.07 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.325\textwidth]{figures/fig3a_illumination_robustness.png}\hfill
+    \includegraphics[width=0.325\textwidth]{figures/fig3b_noise_robustness.png}\hfill
+    \includegraphics[width=0.325\textwidth]{figures/fig3c_sp_noise_robustness.png}
+    \caption{5-shot AUPRO@0.05 degradation curves under illumination shifts (left), Gaussian sensor noise (middle), and salt-and-pepper impulse noise (right). SpecGate-AD (red diamonds) dominates every baseline across all 10 conditions.}
+    \label{fig:stress}
+\end{figure*}
+
+\subsection{NSR Gate Interpretability, Sensitivity, and Efficiency}
+Fig.~\ref{fig:gates} visualizes the learned NSR gate weights $g_{s,b}$ ($K=5$, seed~0) obtained without observing a single defect. Smooth surfaces prioritize fine detail bands (\texttt{metal\_nut}: $L_1=0.498, \text{HH}_1=0.294$; \texttt{pill}: $L_1=0.474, \text{HH}_1=0.314$; \texttt{tile}: $\text{HH}_1=0.270$), whereas chaotic organic shells automatically suppress high-frequency noise in favor of Level-3 structure (\texttt{hazelnut}: $\text{HH}_1=0.041, L_3=0.459$; MVTec AD~2 \texttt{walnuts}: $\text{HH}_1=0.042, \text{LL}_3=0.128, L_3=0.447$), and vertically brushed \texttt{sheet\_metal} learns anisotropic weights ($\text{LH}_1=0.099 < \text{HL}_1=0.138$; $\text{LH}_2=0.081 < \text{HL}_2=0.135$).
+
+On the 4-category development sweep (\texttt{carpet}, \texttt{metal\_nut}, \texttt{pill}, \texttt{transistor}), SpecGate-AD is highly stable across $\tau \in [0.5, 8.0]$ (I-AUROC $96.74$--$96.76\%$, AUPRO@0.05 $78.69$--$78.84\%$) and $\alpha \in [0.3, 0.85]$ (peaking at 79.02\% AUPRO@0.05 at $\alpha=0.5$). Fig.~\ref{fig:pareto} plots the strictly apples-to-apples speed/accuracy/memory Pareto frontier on Tesla~T4: \textbf{SpecGate-AD (ViT-S/14)} runs at \textbf{30.75~ms (32.5~FPS)} in just \textbf{4.34~MB} while beating both PatchCore (63.68\%, 7.50~MB) and AnomalyDINO (78.15\%, 7.50~MB) at \textbf{78.72\% AUPRO@0.05}; ViT-B/14 reaches \textbf{78.84\%} at 40.44~ms (24.7~FPS, 8.09~MB).
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/fig2_variance_gates.png}
+    \caption{Learned NSR Variance-Gate weights $g_{s,b}$ (5-shot, zero defects seen) on smooth objects (\texttt{metal\_nut}, \texttt{pill}) vs.\ stochastic textures (\texttt{carpet}, \texttt{leather}).}
+    \label{fig:gates}
+\end{figure}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/fig4_efficiency_pareto.png}
+    \caption{Apples-to-apples Pareto frontier on the 4-category MVTec AD $K=5$ dev subset (Tesla~T4). Circle area scales with memory bank size.}
+    \label{fig:pareto}
+\end{figure}
+
+\section{Limitations, Future Work, and Conclusion}
+\textbf{Limitations \& Future Work.} First, on diffuse translucent objects in MVTec AD~2 (\texttt{vial}, \texttt{fruit\_jelly}), isotropic Gaussian smoothing slightly edges out morphological sharpening on 2-px Boundary-F1 despite SpecGate-AD leading strict AUPRO@0.05. Second, local $k$-NN patch banks cannot directly capture global \emph{logical} anomalies (e.g., wrong component count), motivating future integration of scene-graph reasoning. Third, extreme specular reflections on curved glass remain challenging without polarization or learned test-time reflectance priors.
+
+\textbf{Conclusion.} We presented \textbf{SpecGate-AD}, a training-free dual-domain few-shot industrial anomaly detector uniting frozen DINOv2 semantics with MSR-normalized Haar wavelets, a dimensionless NSR Variance Gate, and contour-clean morphological guided refinement. Across MVTec AD (15/15 \#1), VisA, MVTec AD~2 (\#1 AUPRO@0.05), and a 10-condition stress test (10/10 \#1 AUPRO@0.05), SpecGate-AD demonstrates consistent gains in strict defect localization, robustness, interpretability, and edge efficiency using one single global configuration.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

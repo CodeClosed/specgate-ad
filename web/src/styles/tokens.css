@@ -1,0 +1,53 @@
+:root {
+  /* Core Editorial Precision Lab palette (strictly light mode) */
+  --bg: #F8F7F4;
+  --surface: #FFFFFF;
+  --surface-alt: #F2F0EA;
+  --border: #E2DFD7;
+  --border-strong: #CBC6BA;
+  --ink: #111827;
+  --muted: #4B5563;
+
+  --cobalt: #1D4ED8;
+  --cobalt-soft: #EFF6FF;
+  --cobalt-ink: #1E40AF;
+  --cobalt-border: #BFDBFE;
+
+  --vermilion: #DC2626;
+  --vermilion-soft: #FEF2F2;
+  --vermilion-ink: #B91C1C;
+  --vermilion-border: #FECACA;
+
+  --emerald: #059669;
+  --emerald-soft: #ECFDF5;
+  --emerald-ink: #047857;
+  --emerald-border: #A7F3D0;
+
+  --amber: #D97706;
+  --amber-soft: #FFFBEB;
+  --amber-ink: #B45309;
+  --amber-border: #FDE68A;
+
+  /* Typography */
+  --font-display: 'Space Grotesk', system-ui, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* Layout & rhythm */
+  --container-max: 1200px;
+  --gutter: clamp(1rem, 3vw, 2rem);
+  --nav-h: 64px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+
+  /* Soft directional elevation (never pair with heavy border) */
+  --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.05), 0 4px 12px rgba(17, 24, 39, 0.04);
+  --shadow-md: 0 8px 24px rgba(17, 24, 39, 0.08), 0 2px 6px rgba(17, 24, 39, 0.04);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 160ms;
+  --dur-base: 260ms;
+}

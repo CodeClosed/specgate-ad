@@ -1,0 +1,165 @@
+import { describe, expect, it } from "vitest";
+import { applyCorruption } from "../corruptions";
+import { enrollSupport, inspectImage } from "../detector";
+import { applyBrushStrokes, generateFactorySample } from "../samples";
+import {
+  ABLATION_PRESETS,
+  DEFAULT_ENGINE_CONFIG,
+  SAMPLE_PRESET_IDS,
+  SUBBAND_NAMES,
+  type AblationPresetId,
+} from "../types";
+
+describe("SpecGate-AD v0.3 browser detector", () => {
+  it("throws when enrolling zero normal support images", () => {
+    expect(() => enrollSupport([])).toThrow(/at least one/i);
+  });
+
+  it("passes unseen clean normal parts and detects default defects across all 6 presets (K=3)", () => {
+    for (const preset of SAMPLE_PRESET_IDS) {
+      const normals = [0, 1, 2].map((seed) =>
+        generateFactorySample(preset, { variant: "normal", seed }),
+      );
+      const bank = enrollSupport(normals, DEFAULT_ENGINE_CONFIG);
+
+      const cleanUnseen = generateFactorySample(preset, { variant: "normal", seed: 4 });
+      const defective = generateFactorySample(preset, { variant: "defective", seed: 4 });
+
+      const passRes = inspectImage(bank, cleanUnseen);
+      const failRes = inspectImage(bank, defective);
+
+      expect(passRes.verdict, `${preset} clean normal should PASS (score=${passRes.imageScore.toFixed(3)}, thr=${passRes.threshold.toFixed(3)})`).toBe("PASS");
+      expect(failRes.verdict, `${preset} defective should DEFECT (score=${failRes.imageScore.toFixed(3)}, thr=${failRes.threshold.toFixed(3)})`).toBe("DEFECT");
+      expect(failRes.imageScore).toBeGreaterThan(passRes.imageScore);
+      expect(failRes.defectAreaPct).toBeGreaterThan(passRes.defectAreaPct);
+      expect(passRes.plainSummary.length).toBeGreaterThan(10);
+      expect(failRes.plainSummary.length).toBeGreaterThan(10);
+      if (failRes.defectAreaPct < 5) {
+        expect(failRes.plainSummary.toLowerCase()).not.toContain("broad stain");
+      }
+    }
+  });
+
+  it("works in true 1-shot mode (K=1 non-local self-match) for normal, defective, and user-drawn scratches", () => {
+    for (const preset of SAMPLE_PRESET_IDS) {
+      const support = [generateFactorySample(preset, { variant: "normal", seed: 0 })];
+      const bank = enrollSupport(support, DEFAULT_ENGINE_CONFIG);
+
+      const clean = generateFactorySample(preset, { variant: "normal", seed: 3 });
+      const scratched = applyBrushStrokes(clean, [
+        {
+          kind: "scratch",
+          radius: 3.5,
+          points: [
+            [76, 128],
+            [180, 112],
+          ],
+        },
+      ]);
+
+      const passRes = inspectImage(bank, clean);
+      const scratchRes = inspectImage(bank, scratched);
+
+      expect(passRes.verdict, `${preset} K=1 clean should PASS (score=${passRes.imageScore.toFixed(3)}, thr=${passRes.threshold.toFixed(3)})`).toBe("PASS");
+      expect(scratchRes.verdict, `${preset} K=1 scratched should DEFECT (score=${scratchRes.imageScore.toFixed(3)}, thr=${scratchRes.threshold.toFixed(3)})`).toBe("DEFECT");
+    }
+  });
+
+  it("maintains valid Variance Gate weights across V0..V5 ablation presets and map invariants", () => {
+    const normals = [0, 1, 2].map((seed) =>
+      generateFactorySample("sheet_metal", { variant: "normal", seed }),
+    );
+    const query = generateFactorySample("sheet_metal", { variant: "defective", seed: 3 });
+    const presetIds: AblationPresetId[] = ["V0", "V1", "V2", "V3", "V4", "V5"];
+
+    for (const id of presetIds) {
+      const bank = enrollSupport(normals, ABLATION_PRESETS[id]);
+      const res = inspectImage(bank, query);
+      const weightSum = SUBBAND_NAMES.reduce((acc, name) => acc + res.gateWeights[name], 0);
+
+      if (id === "V0") {
+        expect(weightSum).toBeCloseTo(0, 5);
+        expect(res.l1Share + res.l2Share + res.l3Share).toBeCloseTo(0, 5);
+      } else {
+        expect(weightSum).toBeCloseTo(1, 5);
+        expect(res.l1Share + res.l2Share + res.l3Share).toBeCloseTo(1, 5);
+        if (id === "V1" || id === "V2") {
+          for (const name of SUBBAND_NAMES) {
+            expect(res.gateWeights[name]).toBeCloseTo(0.1, 5);
+          }
+        }
+      }
+
+      const expectedLen = 128 * 128;
+      for (const mapKey of Object.keys(res.maps) as (keyof typeof res.maps)[]) {
+        const arr = res.maps[mapKey];
+        expect(arr.length).toBe(expectedLen);
+        for (let i = 0; i < arr.length; i += 64) {
+          expect(Number.isFinite(arr[i])).toBe(true);
+          if (mapKey !== "retinex") {
+            expect(arr[i]).toBeGreaterThanOrEqual(0);
+          }
+        }
+      }
+      expect(Number.isFinite(res.baselineScores.naiveWavelet)).toBe(true);
+      expect(Number.isFinite(res.baselineScores.rgbBaseline)).toBe(true);
+    }
+  });
+
+  it("assigns distinct adaptive Variance Gate distributions on woven carpet vs smooth brushed sheet metal", () => {
+    const carpetBank = enrollSupport(
+      [0, 1, 2].map((seed) => generateFactorySample("carpet", { variant: "normal", seed })),
+      DEFAULT_ENGINE_CONFIG,
+    );
+    const metalBank = enrollSupport(
+      [0, 1, 2].map((seed) => generateFactorySample("sheet_metal", { variant: "normal", seed })),
+      DEFAULT_ENGINE_CONFIG,
+    );
+
+    let l1Diff = 0;
+    for (const name of SUBBAND_NAMES) {
+      l1Diff += Math.abs(carpetBank.gateWeights[name] - metalBank.gateWeights[name]);
+    }
+    // Non-uniform gates must adapt differently to different surface statistics
+    expect(l1Diff).toBeGreaterThan(0.05);
+  });
+
+  it("resists severe illumination gradient better than the raw RGB baseline", () => {
+    const normals = [0, 1, 2].map((seed) =>
+      generateFactorySample("metal_nut", { variant: "normal", seed }),
+    );
+    const bank = enrollSupport(normals, DEFAULT_ENGINE_CONFIG);
+    const clean = generateFactorySample("metal_nut", { variant: "normal", seed: 4 });
+    const shaded = applyCorruption(clean, {
+      lighting: "gradient",
+      gaussianSigma: 0,
+      saltPepperPct: 0,
+      seed: 1,
+    });
+
+    const resClean = inspectImage(bank, clean);
+    const resShaded = inspectImage(bank, shaded);
+    const specDelta = resShaded.imageScore - resClean.imageScore;
+    const rgbDelta = resShaded.baselineScores.rgbBaseline - resClean.baselineScores.rgbBaseline;
+
+    expect(resShaded.imageScore).toBeLessThan(resShaded.baselineScores.rgbBaseline + 1e-6);
+    expect(specDelta).toBeLessThan(rgbDelta);
+  });
+
+  it("keeps single-image inference snappy (<40ms warm target, <100ms guard)", () => {
+    const bank = enrollSupport(
+      [0, 1, 2].map((seed) => generateFactorySample("pcb", { variant: "normal", seed })),
+      DEFAULT_ENGINE_CONFIG,
+    );
+    const query = generateFactorySample("pcb", { variant: "defective", seed: 4 });
+    // Warm-up
+    inspectImage(bank, query);
+    const runs = 5;
+    let totalMs = 0;
+    for (let i = 0; i < runs; i++) {
+      totalMs += inspectImage(bank, query).elapsedMs;
+    }
+    const avgMs = totalMs / runs;
+    expect(avgMs).toBeLessThan(100);
+  });
+});

@@ -1,0 +1,5 @@
+Method,Latency_ms,FPS,Mem_MB
+PatchCore,9.73,102.8,7.5
+AnomalyDINO,26.16,38.2,7.5
+SpecGate-AD (ViT-S/14),30.75,32.5,4.34
+SpecGate-AD (ViT-B/14),40.44,24.7,8.09
