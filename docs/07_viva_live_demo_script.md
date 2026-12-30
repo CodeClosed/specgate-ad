@@ -45,8 +45,9 @@ Use this click-by-click walkthrough during your faculty review or final viva to 
 
 | Question | 15-Second Answer |
 | :--- | :--- |
-| **"Is the website running DINOv2 in my browser?"** | *"No — downloading 350 MB weights kills page load. The website runs our exact MSR + unit-L1 Haar + NSR Gate + Guided/Top-Hat math on lightweight 16-D color/Sobel patches for zero-GPU interactivity. All published tables use full DINOv2 ViT-B/14 & ViT-S/14 on Tesla T4."* |
+| **"Is the website running DINOv2 in my browser?"** | *"By default, it runs our fast MSR + unit-L1 Haar + NSR Gate + Guided/Top-Hat + 2D Auto-Align + v0.4 noise-guard engine on lightweight 16-D color/Sobel patches for instant zero-GPU use. You can also toggle on real lazy-loaded DINOv2 ViT-S/14 (`q8` ONNX via WebGPU/WASM). All published paper tables use full DINOv2 ViT-B/14 & ViT-S/14 on Tesla T4 / L4."* |
 | **"Does it upload my photos to a server?"** | *"Never. Images are decoded locally via HTML5 Canvas (`createImageBitmap`), scored in TypeScript memory, and discarded on refresh."* |
 | **"Why add a Surface Focus crop slider?"** | *"Real handheld photos often have 10–20 px alignment jitter along high-contrast borders like phone bezels. Trimming outer margins focuses the local patch bank purely on the inspection surface."* |
 | **"How fast is the real GPU model on a factory line?"** | *"ViT-S/14 runs at **30.75 ms (32.5 FPS)** in **4.34 MB**; ViT-B/14 runs at **40.44 ms (24.7 FPS)** in **8.09 MB** — 31.8× smaller than PaDiM (257 MB)."* |
-| **"Where is the reproducible code and data?"** | *"Full PyTorch source in `src/specgate_ad/`, GitHub at `https://github.com/CodeClosed/specgate-ad`, Kaggle source dataset `specgate-ad-src v6`, and raw verified CSVs in `outputs/`."* |
+| **"Where is the reproducible code and data?"** | *"Full PyTorch source in `src/specgate_ad/`, GitHub at `https://github.com/CodeClosed/specgate-ad`, Kaggle source dataset `specgate-ad-src v9`, and raw verified CSVs in `outputs/` and `outputs/v04_experiments/`."* |
+| **"How did your opt-in v0.4 upgrades perform?"** | *"Verified head-to-head on Colab Pro L4: selective 3×3 impulse guard + monotonic tone alignment + HH1-MAD damping recovered 5% salt-and-pepper AUPRO@0.05 by **+20.79 pts** (57.53→78.32%, I-AUROC +6.40) and dark lighting by **+1.66 pts**, while staying neutral on clean MVTec AD and AD 2."* |

@@ -52,16 +52,28 @@ Follow the guides in order—each builds directly on the previous one:
 
 Full tables, `V0 → V5` ablation, Variance-Gate weights, and 300 DPI figures: [`docs/06_experimental_results.md`](./docs/06_experimental_results.md).
 
+### Opt-In `SpecGate-AD v0.4` Stress-Recovery Follow-Up (Colab Pro L4)
+
+All `v0.4` test-time guards are opt-in via `SpecGateConfig.v04()` (frozen `v0.3` defaults preserved). Head-to-head numbers from [`outputs/v04_experiments/v04_summary.json`](./outputs/v04_experiments/v04_summary.json) (8 MVTec AD categories, `K=5`):
+
+| Condition | `AUPRO@0.05` (`v0.3 → v0.4`) | Δ | `I-AUROC` (`v0.3 → v0.4`) | Δ |
+| :--- | ---: | ---: | ---: | ---: |
+| **`sp_5pct`** (5% dead pixels) | `57.53 → 78.32` | **`+20.79`** | `91.13 → 97.53` | **`+6.40`** |
+| **`sp_3pct`** (3% dead pixels) | `62.14 → 78.68` | **`+16.54`** | `93.13 → 97.80` | **`+4.67`** |
+| **`sp_1pct`** (1% dead pixels) | `67.13 → 78.88` | **`+11.75`** | `94.52 → 97.81` | **`+3.29`** |
+| **`illum_dark`** (dark lighting) | `77.18 → 78.84` | **`+1.66`** | `96.84 → 97.82` | **`+0.98`** |
+| **`clean`** (control) | `79.10 → 79.00` | `-0.10` | `97.84 → 97.86` | `+0.02` |
+
 ---
 
 ## Submission Deliverables (Ready for BCSE417P Review & Viva)
 
 | Deliverable | File | Description |
 | :--- | :--- | :--- |
-| **Live Web App** | [`web/`](./web/) · [Demo](https://specgate-ad.vercel.app) | React 19 + TypeScript + Vite interactive playground (Plain English ↔ Math Mode, custom photo upload with Surface Focus crop & Cutoff Sensitivity sliders, live defect brush, stress sliders, Smart Gates & benchmark explorer) + [`web/GLOSSARY.md`](./web/GLOSSARY.md). |
+| **Live Web App** | [`web/`](./web/) · [Demo](https://specgate-ad.vercel.app) | React 19 + TypeScript + Vite interactive playground (Plain English ↔ Math Mode, 2D Auto-Align, optional lazy DINOv2 ViT-S/14 via WebGPU/WASM, `v0.4` impulse/noise guards, custom photo upload with Surface Focus crop & Cutoff Sensitivity sliders, live defect brush & stress sliders) + [`web/GLOSSARY.md`](./web/GLOSSARY.md). |
 | **IEEE Paper (PDF)** | [`report/specgate_ad_ieee.pdf`](./report/specgate_ad_ieee.pdf) | 6-page two-column IEEE-format research report with native equations, Tables I–V, Figs. 1–6, and 12 references. |
 | **IEEE LaTeX Source** | [`report/specgate_ad_ieee.tex`](./report/specgate_ad_ieee.tex) | Overleaf-ready `IEEEtran` source + [`references.bib`](./report/references.bib) + self-contained `report/figures/`. |
-| **Viva Presentation** | [`presentation/SpecGate_AD_BCSE417P.pptx`](./presentation/SpecGate_AD_BCSE417P.pptx) | 14-slide 16:9 presentation covering gap, architecture, NSR Variance Gate, all benchmarks, stress tests, efficiency, and Q&A. |
+| **Viva Presentation** | [`presentation/SpecGate_AD_BCSE417P.pptx`](./presentation/SpecGate_AD_BCSE417P.pptx) | 15-slide 16:9 presentation covering gap, architecture, NSR Variance Gate, all benchmarks, stress tests, smartphone case study, `v0.4` follow-up, efficiency, and Q&A. |
 
 ---
 

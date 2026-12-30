@@ -208,3 +208,39 @@ Raw JSONs: [gate_weights_mvtec.json](file:///D:/projects/MV2_project/outputs/gat
 - [fig3c_sp_noise_robustness.png](file:///D:/projects/MV2_project/outputs/paper_figures/fig3c_sp_noise_robustness.png) — Impulse (Salt & Pepper) noise robustness curve (`0–5%`).
 - [fig4_efficiency_pareto.png](file:///D:/projects/MV2_project/outputs/paper_figures/fig4_efficiency_pareto.png) — Strictly apples-to-apples Accuracy (`AUPRO@0.05`) vs. Latency & Memory Pareto plot (4-cat dev subset, Tesla T4).
 - [fig5_mvtecad2_qualitative.png](file:///D:/projects/MV2_project/outputs/paper_figures/fig5_mvtecad2_qualitative.png) — MVTec AD 2 qualitative grid (`can`, `fabric`, `sheet_metal`, `vial`).
+
+## 6.9 Verified Opt-In `v0.4` Extension (Colab Pro L4 Head-to-Head)
+
+All five `v0.4` upgrades are **opt-in** via `SpecGateConfig.v04()` so frozen `v0.3` defaults and Tables I–V remain 100% reproducible: Selective `3×3` Rail-Impulse Guard, Monotonic Gamma Tone Alignment, Test-Time `HH1`-MAD Gate Damping, Anomaly-Edge Adaptive Refinement, and Free `[CLS]`+Quadrant Global Logical Consistency.
+
+Evaluated head-to-head on **Colab Pro NVIDIA L4** (`1132.0s` / `18.9 min`, raw CSVs in [`outputs/v04_experiments/`](file:///D:/projects/MV2_project/outputs/v04_experiments/v04_summary.json)):
+
+### 10-Condition Stress Test (8 MVTec AD categories, `K=5`, seed 0)
+
+| Condition | `AUPRO@0.05` (`v0.3 → v0.4`) | Δ | `I-AUROC` (`v0.3 → v0.4`) | Δ |
+| :--- | ---: | ---: | ---: | ---: |
+| `clean` | `79.10 → 79.00` | `-0.10` | `97.84 → 97.86` | `+0.02` |
+| `illum_dark` | `77.18 → 78.84` | **`+1.66`** | `96.84 → 97.82` | **`+0.98`** |
+| `illum_glare` | `72.69 → 73.00` | `+0.31` | `94.55 → 95.04` | `+0.49` |
+| `illum_gradient` | `77.84 → 77.94` | `+0.10` | `97.62 → 97.73` | `+0.11` |
+| `gauss_10` | `76.66 → 76.81` | `+0.15` | `96.91 → 97.10` | `+0.19` |
+| `gauss_20` | `73.69 → 73.30` | `-0.39` | `96.69 → 96.92` | `+0.23` |
+| `gauss_30` | `69.43 → 67.74` | `-1.69` | `95.86 → 96.12` | `+0.26` |
+| `sp_1pct` | `67.13 → 78.88` | **`+11.75`** | `94.52 → 97.81` | **`+3.29`** |
+| `sp_3pct` | `62.14 → 78.68` | **`+16.54`** | `93.13 → 97.80` | **`+4.67`** |
+| `sp_5pct` | `57.53 → 78.32` | **`+20.79`** | `91.13 → 97.53` | **`+6.40`** |
+
+### Clean Studio & MVTec AD 2 Benchmarks
+
+| Benchmark | Split | `I-AUROC` (`v0.3 → v0.4`) | `P-AUROC` | `AUPRO@0.30` | `AUPRO@0.05` | `Boundary-F1` |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| **MVTec AD** (15 cats, seed 0) | `K=5` | `94.56 → 94.58` | `97.50 → 97.49` | `93.83 → 93.80` | `76.14 → 76.04` | `23.73 → 23.65` |
+| **MVTec AD 2** (7 cats, 2 seeds)* | `K=1` | `72.62 → 72.87` | `87.18 → 87.19` | `61.08 → 61.25` | `34.10 → 34.02` | `13.30 → 13.30` |
+| **MVTec AD 2** (7 cats, 2 seeds)* | `K=5` | `73.97 → 73.79` | `89.21 → 89.16` | `66.87 → 66.85` | `41.15 → 41.14` | `15.07 → 15.00` |
+
+*\*`wall_plugs` skipped because the dataset directory on disk is named `wallplugs`.*
+
+**Honest Tradeoffs:**
+- On diffuse/translucent `vial` + `fruit_jelly`, `v0.4` stays virtually tied with `v0.3` (`K=1`: `AUPRO@0.05` `50.72 → 50.70`, `BF1` `16.03 → 16.05`; `K=5`: `AUPRO@0.05` `58.42 → 58.45`, `BF1` `16.69 → 16.63`).
+- Under extreme Gaussian sensor noise (`gauss_30`), test-time `HH1`-MAD gate damping raises image-level `I-AUROC` (`+0.26`) at the cost of a modest `-1.69` dip in strict pixel `AUPRO@0.05`.
+- On MVTec AD logical/layout categories (`screw +0.18`, `transistor +0.17`, `capsule +0.08`, `zipper +0.06` `I-AUROC`), free `[CLS]` + quadrant consistency nudges scores slightly upward with zero clean regression.
