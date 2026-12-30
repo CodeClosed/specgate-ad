@@ -99,7 +99,7 @@ export function ControlsBar({
               onClick={onResetDefaults}
             >
               <RotateCcw size={13} strokeWidth={2} aria-hidden="true" />
-              Reset to v0.3 defaults
+              Reset to defaults
             </button>
           </div>
 
@@ -251,7 +251,7 @@ export function ControlsBar({
 
           {showMath && (
             <div className="math-note pg-math-compact">
-              <span className="math-note__label">Active SpecGateConfig v0.3</span>
+              <span className="math-note__label">Active Engine Config (v0.3 defaults + v0.4 guards)</span>
               <code className="math-formula">
                 alpha={config.fusionAlpha.toFixed(2)} · tau={config.gateTemperature.toFixed(1)} · retinex_eps={config.retinexEps.toFixed(2)} · z_cap={config.spectralZCap.toFixed(1)} · guided(r={config.guidedRadius}, eps={config.guidedEps.toFixed(2)}, blend={config.guidedBlend.toFixed(2)}) · morph_beta={config.morphBoostBeta.toFixed(2)}
               </code>

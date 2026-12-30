@@ -13,6 +13,7 @@ import {
   VISA_OVERALL,
 } from '../data';
 import type { CrossDatasetMethod, MetricTuple, MvtecMethod, StressConditionRow } from '../data';
+import { V04_CLEAN_NOTE, V04_STRESS_COMPARISON } from '../data/v04Followup';
 
 interface BenchmarkExplorerProps {
   showMath: boolean;
@@ -806,6 +807,64 @@ export function BenchmarkExplorer({ showMath }: BenchmarkExplorerProps) {
                   ))}
                 </tbody>
               </table>
+            </div>
+
+            <div style={{ marginTop: '1.75rem', paddingTop: '1.35rem', borderTop: '1px solid var(--border)' }}>
+              <div className="bench-card__head" style={{ marginBottom: '0.9rem' }}>
+                <div>
+                  <h3 className="bench-card__title" style={{ fontSize: '1.05rem' }}>
+                    Opt-In v0.4 Stress-Recovery Follow-Up (Colab Pro L4)
+                  </h3>
+                  <p className="bench-card__sub">
+                    {showMath
+                      ? 'SpecGateConfig.v04() (frozen v0.3 defaults preserved) adds selective 3×3 rail-impulse denoising, monotonic gamma tone alignment, and test-time HH1-MAD gate damping. Head-to-head across 8 MVTec AD categories, K=5, seed 0.'
+                      : 'Optional v0.4 guards kick in only on visibly noisy or dim photos—recovering nearly all dead-pixel loss with zero clean accuracy drop.'}
+                  </p>
+                </div>
+              </div>
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Condition</th>
+                      <th className="num">AUPRO@0.05 v0.3</th>
+                      <th className="num">v0.4</th>
+                      <th className="num">Δ PRO.05</th>
+                      <th className="num">I-AUROC v0.3</th>
+                      <th className="num">v0.4</th>
+                      <th className="num">Δ I-AUROC</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {V04_STRESS_COMPARISON.map((r) => {
+                      const dPro = r.pro05V04 - r.pro05V03;
+                      const dIau = r.iAurocV04 - r.iAurocV03;
+                      return (
+                        <tr key={r.condition} className={r.highlight ? 'is-highlight' : undefined}>
+                          <td><strong>{r.label}</strong></td>
+                          <td className="num">{r.pro05V03.toFixed(2)}</td>
+                          <td className="num" style={{ color: 'var(--cobalt-ink)', fontWeight: 700 }}>
+                            {r.pro05V04.toFixed(2)}
+                          </td>
+                          <td className={`num ${dPro >= 0 ? 'delta-pos' : 'delta-neg'}`}>
+                            {fmtSigned(dPro)}
+                          </td>
+                          <td className="num">{r.iAurocV03.toFixed(2)}</td>
+                          <td className="num" style={{ color: 'var(--cobalt-ink)', fontWeight: 700 }}>
+                            {r.iAurocV04.toFixed(2)}
+                          </td>
+                          <td className={`num ${dIau >= 0 ? 'delta-pos' : 'delta-neg'}`}>
+                            {fmtSigned(dIau)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <p className="bench-card__sub" style={{ marginTop: '0.65rem', fontSize: '0.8rem' }}>
+                {V04_CLEAN_NOTE}
+              </p>
             </div>
           </div>
         )}

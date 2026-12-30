@@ -369,7 +369,7 @@ export function exportInspectionReportPng(
   ctx.fillRect(0, 74, W, 4);
   ctx.fillStyle = "#FFFFFF";
   ctx.font = "bold 24px system-ui, -apple-system, Segoe UI, sans-serif";
-  ctx.fillText("SpecGate-AD v0.3 — Inspection Report", 36, 46);
+  ctx.fillText("SpecGate-AD (v0.4 Guards) — Inspection Report", 36, 46);
   ctx.fillStyle = "#93C5FD";
   ctx.font = "600 14px ui-monospace, SFMono-Regular, Consolas, monospace";
   ctx.textAlign = "right";

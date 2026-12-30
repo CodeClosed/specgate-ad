@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Maximize2, X } from 'lucide-react';
 import { FIGURES_METADATA } from '../data';
+import { PHONE_CASE_STUDY_FIGURE } from '../data/v04Followup';
+
+const ALL_FIGURES = [...FIGURES_METADATA, PHONE_CASE_STUDY_FIGURE];
 
 interface FiguresGalleryProps {
   showMath: boolean;
@@ -26,7 +29,7 @@ export function FiguresGallery({ showMath }: FiguresGalleryProps) {
   const stepLightbox = (dir: -1 | 1) => {
     setActiveIndex((prev) => {
       if (prev === null) return null;
-      return (prev + dir + FIGURES_METADATA.length) % FIGURES_METADATA.length;
+      return (prev + dir + ALL_FIGURES.length) % ALL_FIGURES.length;
     });
   };
 
@@ -55,7 +58,7 @@ export function FiguresGallery({ showMath }: FiguresGalleryProps) {
     };
   }, [activeIndex]);
 
-  const activeFigure = activeIndex !== null ? FIGURES_METADATA[activeIndex] : null;
+  const activeFigure = activeIndex !== null ? ALL_FIGURES[activeIndex] : null;
 
   return (
     <section id="figures" className="section">
@@ -64,13 +67,13 @@ export function FiguresGallery({ showMath }: FiguresGalleryProps) {
           <h2 className="section-title">Publication figures at 300 DPI</h2>
           <p className="section-lead">
             {showMath
-              ? 'All 8 high-resolution paper plates exported directly from Tesla T4 evaluation artifacts. Click any figure to zoom or use arrow keys to step through.'
-              : 'Real visual outputs from our GPU experiments—click any plate to zoom in full detail.'}
+              ? 'All 9 high-resolution paper & case-study plates exported directly from GPU evaluation artifacts. Click any figure to zoom or use arrow keys to step through.'
+              : 'Real visual outputs from our GPU experiments and smartphone case study—click any plate to zoom in full detail.'}
           </p>
         </div>
 
         <div className="figures-grid">
-          {FIGURES_METADATA.map((fig, index) => (
+          {ALL_FIGURES.map((fig, index) => (
             <article key={fig.id} className="figure-card">
               <button
                 ref={(el) => {
@@ -131,7 +134,7 @@ export function FiguresGallery({ showMath }: FiguresGalleryProps) {
                   {activeFigure.title}
                 </h3>
                 <span className="mono-num" style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
-                  {activeIndex + 1} / {FIGURES_METADATA.length} · {activeFigure.filename}
+                  {activeIndex + 1} / {ALL_FIGURES.length} · {activeFigure.filename}
                 </span>
               </div>
               <div className="lightbox__actions">
