@@ -93,12 +93,12 @@ from specgate_ad.corruptions import get_stress_test_suite
 from specgate_ad.datasets import (
     MVTEC_AD2_CATEGORIES,
     MVTEC_AD_CATEGORIES,
-    build_and_save_kshot_splits,
     discover_mvtec_ad2_category,
     discover_mvtec_category,
     load_binary_mask,
     load_rgb_image,
     numpy_batch_to_torch,
+    sample_k_shot,
 )
 from specgate_ad.metrics import evaluate_all_metrics
 from specgate_ad.model import SpecGateAD
@@ -118,19 +118,19 @@ STRESS_CATS = ["carpet", "tile", "wood", "bottle", "cable", "metal_nut", "pill",
 
 
 @torch.no_grad()
-def run_pair(sup_t: torch.Tensor, qry_t: torch.Tensor, labels, masks_np, dataset_name: str, cat: str, k: int, seed: int, cond: str = "clean", batch_size: int = 12):
+def run_pair(sup_t: torch.Tensor, qry_t: torch.Tensor, labels, masks_np, dataset_name: str, cat: str, k: int, seed: int, cond: str = "clean", batch_size: int = 16):
     rows = []
     for tag, cfg in [("SpecGate_v03", cfg_v03), ("SpecGate_v04", cfg_v04)]:
         model = SpecGateAD(config=cfg, semantic_extractor=dino_b)
         model.fit(sup_t)
         amaps, iscores = [], []
         for s in range(0, qry_t.shape[0], batch_size):
-            out = model.predict(qry_t[s : s + batch_size], out_size=(512, 512))
+            out = model.predict(qry_t[s : s + batch_size], out_size=(256, 256))
             amaps.append(out["anomaly_maps"].cpu().numpy())
             iscores.append(out["image_scores"].cpu().numpy())
         amaps_np = np.concatenate(amaps, axis=0)
         iscores_np = np.concatenate(iscores, axis=0)
-        m = evaluate_all_metrics(iscores_np, amaps_np, np.asarray(labels), np.asarray(masks_np))
+        m = evaluate_all_metrics(iscores_np, labels, amaps_np, masks_np, eval_size=256)
         rows.append({
             "Dataset": dataset_name,
             "Condition": cond,
@@ -155,16 +155,19 @@ try:
         if not train_paths or not test_recs:
             print(f"[SKIP] AD2 {cat} absent", flush=True)
             continue
-        splits = build_and_save_kshot_splits(train_paths, ks=[1, 5], seeds=[0, 1])
-        test_imgs = [load_rgb_image(r.image_path, size=512) for r in test_recs]
+        test_imgs = [load_rgb_image(r.image_path, size=(512, 512)) for r in test_recs]
         test_t = numpy_batch_to_torch(test_imgs)
         labels = [r.is_anomalous for r in test_recs]
-        masks = [load_binary_mask(r.mask_path, size=512) if r.mask_path else np.zeros((512, 512), dtype=np.uint8) for r in test_recs]
+        masks = [load_binary_mask(r.mask_path, size=(256, 256)) for r in test_recs]
         for k in (1, 5):
+            if len(train_paths) < k:
+                continue
             for seed in (0, 1):
-                sup_imgs = [load_rgb_image(p, size=512) for p in splits[str(k)][str(seed)]]
+                sup_paths = sample_k_shot(train_paths, k, seed)
+                sup_imgs = [load_rgb_image(p, size=(512, 512)) for p in sup_paths]
                 sup_t = numpy_batch_to_torch(sup_imgs)
                 ad2_rows.extend(run_pair(sup_t, test_t, labels, masks, "MVTec_AD_2", cat, k, seed))
+        pd.DataFrame(ad2_rows).to_csv(WORK_DIR / "v04_vs_v03_mvtecad2.csv", index=False)
         print(f"[AD2] Finished {cat} ({time.time() - t0:.0f}s)", flush=True)
         gc.collect()
         if torch.cuda.is_available():
@@ -186,23 +189,25 @@ stress_rows = []
 
 for cat in MVTEC_AD_CATEGORIES:
     train_paths, test_recs = discover_mvtec_category(mvtec_root, cat)
-    if not train_paths or not test_recs:
+    if not train_paths or not test_recs or len(train_paths) < 5:
         continue
-    splits = build_and_save_kshot_splits(train_paths, ks=[5], seeds=[0])
-    sup_imgs = [load_rgb_image(p, size=512) for p in splits["5"]["0"]]
+    sup_paths = sample_k_shot(train_paths, 5, 0)
+    sup_imgs = [load_rgb_image(p, size=(512, 512)) for p in sup_paths]
     sup_t = numpy_batch_to_torch(sup_imgs)
-    test_imgs_hwc = [load_rgb_image(r.image_path, size=512) for r in test_recs]
+    test_imgs_hwc = [load_rgb_image(r.image_path, size=(512, 512)) for r in test_recs]
     labels = [r.is_anomalous for r in test_recs]
-    masks = [load_binary_mask(r.mask_path, size=512) if r.mask_path else np.zeros((512, 512), dtype=np.uint8) for r in test_recs]
+    masks = [load_binary_mask(r.mask_path, size=(256, 256)) for r in test_recs]
 
     clean_t = numpy_batch_to_torch(test_imgs_hwc)
     mvtec_rows.extend(run_pair(sup_t, clean_t, labels, masks, "MVTec_AD", cat, 5, 0))
+    pd.DataFrame(mvtec_rows).to_csv(WORK_DIR / "v04_vs_v03_mvtec_k5.csv", index=False)
 
     if cat in STRESS_CATS:
         for cond_name, fn in suite.items():
             corrupted = [fn(img, idx) for idx, img in enumerate(test_imgs_hwc)]
             q_t = numpy_batch_to_torch(corrupted)
             stress_rows.extend(run_pair(sup_t, q_t, labels, masks, "Stress_MVTec", cat, 5, 0, cond=cond_name))
+        pd.DataFrame(stress_rows).to_csv(WORK_DIR / "v04_vs_v03_stress.csv", index=False)
     print(f"[MVTEC] Finished {cat} ({time.time() - t0:.0f}s)", flush=True)
     gc.collect()
     if torch.cuda.is_available():
@@ -230,7 +235,9 @@ if not mvtec_df.empty:
 
 if not stress_df.empty:
     summary["stress_aupro05"] = stress_df.pivot_table(index="Condition", columns="Method", values="AUPRO@0.05", aggfunc="mean").round(2).reset_index().to_dict("records")
+    summary["stress_iauroc"] = stress_df.pivot_table(index="Condition", columns="Method", values="I-AUROC", aggfunc="mean").round(2).reset_index().to_dict("records")
     print("\n=== STRESS TEST AUPRO@0.05 ===\n", stress_df.pivot_table(index="Condition", columns="Method", values="AUPRO@0.05", aggfunc="mean").round(2))
+    print("\n=== STRESS TEST I-AUROC ===\n", stress_df.pivot_table(index="Condition", columns="Method", values="I-AUROC", aggfunc="mean").round(2))
 
 (WORK_DIR / "v04_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 print(f"\n[DONE] Total elapsed: {time.time() - t0:.1f}s")
