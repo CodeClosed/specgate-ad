@@ -105,6 +105,7 @@ class MorphEdgeRefiner(nn.Module):
         morph_boost_beta: float = 0.12,
         cleanup_kernel: int = 3,
         gaussian_sigma_fallback: float = 4.0,
+        use_adaptive_refinement: bool = False,
     ) -> None:
         super().__init__()
         self.use_guided_upsample = use_guided_upsample
@@ -116,6 +117,7 @@ class MorphEdgeRefiner(nn.Module):
         self.morph_boost_beta = morph_boost_beta
         self.cleanup_kernel = cleanup_kernel
         self.gaussian_sigma_fallback = gaussian_sigma_fallback
+        self.use_adaptive_refinement = use_adaptive_refinement
 
     @torch.no_grad()
     def forward(
@@ -146,6 +148,24 @@ class MorphEdgeRefiner(nn.Module):
         if not self.use_guided_upsample and not self.use_morph_refinement:
             return F.interpolate(smooth_up, size=out_size, mode="bilinear", align_corners=False)
 
+        # Optional v0.4 anomaly-edge coherence estimator (keeps translucent/diffuse defects smooth)
+        sharp_conf = None
+        if self.use_adaptive_refinement:
+            kx = torch.tensor(
+                [[-1.0, 0.0, 1.0], [-2.0, 0.0, 2.0], [-1.0, 0.0, 1.0]],
+                device=reflectance.device,
+                dtype=reflectance.dtype,
+            ).view(1, 1, 3, 3) * 0.25
+            ky = kx.transpose(-2, -1)
+            r_pad = F.pad(reflectance, (1, 1, 1, 1), mode="replicate")
+            gx = F.conv2d(r_pad, kx)
+            gy = F.conv2d(r_pad, ky)
+            edge_mag = _robust_01_norm(torch.sqrt(gx * gx + gy * gy + 1e-8))
+            core_w = _robust_01_norm(smooth_up) ** 2
+            anom_edge = (edge_mag * core_w).sum(dim=(-2, -1)) / (core_w.sum(dim=(-2, -1)) + 1e-5)
+            bg_edge = edge_mag.mean(dim=(-2, -1)) + 1e-5
+            sharp_conf = torch.clamp((anom_edge / bg_edge - 0.65) / 0.65, 0.0, 1.0).view(-1, 1, 1, 1)
+
         # Step 4A: Residual Edge-preserving Guided Upsampling
         if self.use_guided_upsample:
             # Normalize guidance image into ~[0, 1] for stable eps scaling
@@ -156,7 +176,8 @@ class MorphEdgeRefiner(nn.Module):
                 radius=self.guided_radius,
                 eps=self.guided_eps,
             )
-            refined = (1.0 - self.guided_blend) * smooth_up + self.guided_blend * guided
+            eff_blend = self.guided_blend if sharp_conf is None else self.guided_blend * sharp_conf
+            refined = (1.0 - eff_blend) * smooth_up + eff_blend * guided
         else:
             refined = smooth_up
 
@@ -180,11 +201,21 @@ class MorphEdgeRefiner(nn.Module):
             # Smooth envelope avoids 1px jagged sawtooth contours; core_gate restricts boost to defect cores
             prior_smooth = _fast_gaussian_blur(prior_hr, sigma=1.5)
             core_gate = _robust_01_norm(refined) ** 2
-            refined = refined * (1.0 + (self.morph_boost_beta * l1_confidence) * core_gate * prior_smooth)
+            eff_beta = (
+                self.morph_boost_beta * l1_confidence
+                if sharp_conf is None
+                else (self.morph_boost_beta * l1_confidence) * sharp_conf
+            )
+            refined = refined * (1.0 + eff_beta * core_gate * prior_smooth)
 
             # Gentle 3x3 close -> open + 1.0px anti-aliasing preserves smooth boundaries within 2px tolerance
-            refined = morph_close(refined, self.cleanup_kernel)
-            refined = morph_open(refined, self.cleanup_kernel)
-            refined = _fast_gaussian_blur(refined, sigma=1.0)
+            cleaned = morph_close(refined, self.cleanup_kernel)
+            cleaned = morph_open(cleaned, self.cleanup_kernel)
+            cleaned = _fast_gaussian_blur(cleaned, sigma=1.0)
+            if sharp_conf is not None:
+                smooth_only = _fast_gaussian_blur(refined, sigma=1.0)
+                refined = (1.0 - sharp_conf) * smooth_only + sharp_conf * cleaned
+            else:
+                refined = cleaned
 
         return F.interpolate(refined, size=out_size, mode="bilinear", align_corners=False)

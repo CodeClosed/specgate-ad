@@ -195,6 +195,9 @@ export interface SupportBank {
   readonly rgbStats: NormalStats;
   readonly rgbThreshold: number;
   readonly naiveThreshold: number;
+  /** v0.4 test-time guards calibrated strictly from normal reference images. */
+  readonly refImpulseRate?: number;
+  readonly refHh1Mad?: number;
 }
 
 export interface InspectionMaps {

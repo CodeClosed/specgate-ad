@@ -55,8 +55,32 @@ class SpecGateConfig:
     use_guided_upsample: bool = True
     use_morph_refinement: bool = True
 
+    # --- Opt-in v0.4 Adaptive & Test-Time Robustness Extensions (all False = exact v0.3) ---
+    use_test_time_denoise: bool = False
+    use_tone_align: bool = False
+    use_test_time_gate: bool = False
+    use_adaptive_refinement: bool = False
+    use_global_logical: bool = False
+    logical_weight: float = 0.12
+
     # --- Runtime ---
     device: str = "cuda"
+
+    @classmethod
+    def v04(cls, **overrides) -> "SpecGateConfig":
+        """SpecGate-AD v0.4: enables selective impulse guard, tone alignment, test-time gate,
+        anomaly-edge adaptive refinement, and free CLS+quadrant global logical scoring.
+        """
+        cfg = cls(
+            use_test_time_denoise=True,
+            use_tone_align=True,
+            use_test_time_gate=True,
+            use_adaptive_refinement=True,
+            use_global_logical=True,
+        )
+        for k, v in overrides.items():
+            setattr(cfg, k, v)
+        return cfg
 
     @classmethod
     def anomaly_dino_baseline(cls, **overrides) -> "SpecGateConfig":

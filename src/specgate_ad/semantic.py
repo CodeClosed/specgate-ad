@@ -60,7 +60,7 @@ class SemanticExtractor(nn.Module):
         )
         return (x - self.mean) / self.std
 
-    def _extract_layers_fallback(self, x: torch.Tensor) -> List[torch.Tensor]:
+    def _extract_layers_fallback(self, x: torch.Tensor, return_cls: bool = False):
         """Hook-based multi-layer extraction for older timm versions."""
         captured: List[torch.Tensor] = []
         handles = []
@@ -85,20 +85,27 @@ class SemanticExtractor(nn.Module):
 
         b = x.shape[0]
         grids = []
+        cls_list = []
         for tok in captured:
             patch_tok = tok[:, n_prefix:, :]  # (B, G*G, D)
             patch_tok = F.layer_norm(patch_tok, (patch_tok.shape[-1],))
             grids.append(patch_tok.view(b, self.grid_size, self.grid_size, -1))
+            if return_cls:
+                cls_tok = F.layer_norm(tok[:, 0, :], (tok.shape[-1],))
+                cls_list.append(cls_tok)
+        if return_cls:
+            return grids, cls_list
         return grids
 
     @torch.no_grad()
-    def forward(self, img_rgb: torch.Tensor) -> torch.Tensor:
-        """Extract multi-layer L2-normalized semantic patch grid.
+    def forward(self, img_rgb: torch.Tensor, return_cls: bool = False):
+        """Extract multi-layer L2-normalized semantic patch grid (and optional CLS token).
 
         Args:
             img_rgb: Tensor in [0, 1] of shape (B, 3, H, W).
+            return_cls: If True, returns (patch_grid, cls_token) with zero extra forward cost.
         Returns:
-            Tensor of shape (B, 32, 32, D) (FP32, L2-normalized along last dim).
+            Tensor of shape (B, G, G, D), or tuple (patch_grid, (B, D) L2-normalized CLS token).
         """
         x = self._preprocess(img_rgb)
 
@@ -107,19 +114,43 @@ class SemanticExtractor(nn.Module):
             if self.use_fp16
             else torch.amp.autocast(device_type="cpu", enabled=False)
         )
+        cls_list = None
         with amp_ctx:
             if hasattr(self.model, "get_intermediate_layers"):
-                feats = self.model.get_intermediate_layers(
-                    x,
-                    n=list(self.layers),
-                    reshape=True,
-                    norm=True,
-                )
-                # Each feat is (B, D, G, G) -> convert to (B, G, G, D)
-                grids = [f.permute(0, 2, 3, 1).float() for f in feats]
+                if return_cls:
+                    try:
+                        feats = self.model.get_intermediate_layers(
+                            x,
+                            n=list(self.layers),
+                            reshape=True,
+                            return_prefix_tokens=True,
+                            norm=True,
+                        )
+                        grids = [f[0].permute(0, 2, 3, 1).float() for f in feats]
+                        cls_list = [f[1][:, 0, :].float() for f in feats]
+                    except TypeError:
+                        grids, cls_list = self._extract_layers_fallback(x, return_cls=True)
+                        grids = [g.float() for g in grids]
+                        cls_list = [c.float() for c in cls_list]
+                else:
+                    feats = self.model.get_intermediate_layers(
+                        x,
+                        n=list(self.layers),
+                        reshape=True,
+                        norm=True,
+                    )
+                    grids = [f.permute(0, 2, 3, 1).float() for f in feats]
             else:
-                grids = [g.float() for g in self._extract_layers_fallback(x)]
+                if return_cls:
+                    grids, cls_list = self._extract_layers_fallback(x, return_cls=True)
+                    grids = [g.float() for g in grids]
+                    cls_list = [c.float() for c in cls_list]
+                else:
+                    grids = [g.float() for g in self._extract_layers_fallback(x)]
 
         fused = torch.stack(grids, dim=0).mean(dim=0)  # (B, G, G, D)
         fused = F.normalize(fused, p=2, dim=-1)
+        if return_cls:
+            cls_fused = F.normalize(torch.stack(cls_list, dim=0).mean(dim=0), p=2, dim=-1)
+            return fused, cls_fused
         return fused

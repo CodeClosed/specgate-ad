@@ -37,6 +37,88 @@ def _build_exclusion_mask(grid_size: int, radius: int, device: torch.device) -> 
     return chebyshev <= radius
 
 
+def _compute_impulse_rate_and_median(
+    img_chw: torch.Tensor,
+    spike_thresh: float = 0.07,
+) -> Tuple[torch.Tensor, float]:
+    """Compute per-channel 3x3 spatial median and fraction of extreme impulse-spike pixels."""
+    b, c, h, w = img_chw.shape
+    med_out = torch.empty_like(img_chw)
+    extreme_any = torch.zeros((b, 1, h, w), dtype=torch.bool, device=img_chw.device)
+    for ch in range(c):
+        plane = img_chw[:, ch : ch + 1, :, :]
+        padded = F.pad(plane, (1, 1, 1, 1), mode="replicate")
+        patches = padded.unfold(2, 3, 1).unfold(3, 3, 1).reshape(b, 1, h, w, 9)
+        med = patches.median(dim=-1).values
+        med_out[:, ch : ch + 1, :, :] = med
+        is_rail = (plane <= 0.03) | (plane >= 0.97)
+        diff = (plane - med).abs()
+        extreme_any |= is_rail & (diff > spike_thresh)
+    return med_out, float(extreme_any.float().mean().item())
+
+
+def _selective_impulse_denoise(
+    imgs: torch.Tensor,
+    ref_impulse_rate: float,
+    trigger_margin: float = 0.003,
+    spike_thresh: float = 0.07,
+) -> torch.Tensor:
+    """Replace ONLY isolated rail impulse pixels when query spike rate exceeds clean references."""
+    out = imgs.clone()
+    for i in range(imgs.shape[0]):
+        single = imgs[i : i + 1]
+        med, rate = _compute_impulse_rate_and_median(single, spike_thresh=spike_thresh)
+        if rate > ref_impulse_rate + trigger_margin:
+            # Replace only pixels differing strongly from their 3x3 median
+            rail = (single <= 0.03) | (single >= 0.97)
+            mask = rail & ((single - med).abs() > spike_thresh)
+            mask_any = mask.any(dim=1, keepdim=True).expand_as(single)
+            out[i : i + 1] = torch.where(mask_any, med, single)
+    return out
+
+
+def _monotonic_tone_align(
+    imgs: torch.Tensor,
+    ref_med: float,
+    ref_std: float,
+) -> torch.Tensor:
+    """Apply smooth monotonic gamma alignment ONLY when query median luminance drifts strongly."""
+    out = imgs.clone()
+    tol = 2.0 * max(ref_std, 0.04)
+    target = float(min(0.88, max(0.10, ref_med)))
+    w_rgb = torch.tensor([0.299, 0.587, 0.114], device=imgs.device, dtype=imgs.dtype).view(1, 3, 1, 1)
+    luma = (imgs * w_rgb).sum(dim=1)
+    for i in range(imgs.shape[0]):
+        q_med = float(luma[i].median().item())
+        if abs(q_med - target) > tol and 0.02 < q_med < 0.98:
+            gamma = float(torch.clamp(torch.tensor(
+                (torch.log(torch.tensor(target)) / torch.log(torch.tensor(q_med))).item()
+            ), 0.45, 2.2).item())
+            out[i] = torch.pow(torch.clamp(imgs[i], 1e-4, 1.0), gamma)
+    return out
+
+
+def _hh1_mad(hh1_tensor: torch.Tensor) -> float:
+    """Robust Gaussian-consistent noise estimator from Level-1 diagonal Haar energy."""
+    flat = hh1_tensor.float().reshape(-1)
+    med = flat.median()
+    return float((1.4826 * (flat - med).abs().median()).item())
+
+
+def _quadrant_pool(sem_grids: torch.Tensor) -> torch.Tensor:
+    """Pool (B, G, G, D) semantic tokens into 2x2 L2-normalized spatial quadrants (B, 4, D)."""
+    b, g, _, d = sem_grids.shape
+    half = g // 2
+    q_list = [
+        sem_grids[:, :half, :half, :].mean(dim=(1, 2)),
+        sem_grids[:, :half, half:, :].mean(dim=(1, 2)),
+        sem_grids[:, half:, :half, :].mean(dim=(1, 2)),
+        sem_grids[:, half:, half:, :].mean(dim=(1, 2)),
+    ]
+    quads = torch.stack(q_list, dim=1)
+    return F.normalize(quads, p=2, dim=-1)
+
+
 class SpecGateAD:
     """SpecGate-AD: Training-free few-shot dual-domain anomaly detection model.
 
@@ -88,6 +170,7 @@ class SpecGateAD:
             morph_boost_beta=self.cfg.morph_boost_beta,
             cleanup_kernel=self.cfg.morph_cleanup_kernel,
             gaussian_sigma_fallback=self.cfg.gaussian_sigma_fallback,
+            use_adaptive_refinement=self.cfg.use_adaptive_refinement,
         ).to(self.device)
 
         # Memory banks & calibrated statistics populated by .fit()
@@ -98,6 +181,16 @@ class SpecGateAD:
         self.noise_floors: Dict[str, float] = {}
         self.gate_weights: Dict[str, float] = {}
         self.threshold_: Optional[float] = None
+        # v0.4 reference image statistics & optional global logical memory
+        self.ref_impulse_rate: float = 0.0
+        self.ref_luma_median: float = 0.45
+        self.ref_luma_std: float = 0.05
+        self.ref_hh1_mad: float = 0.02
+        self.cls_bank: Optional[torch.Tensor] = None
+        self.cls_stats: Tuple[float, float] = (0.0, 0.05)
+        self.quad_bank: Optional[torch.Tensor] = None
+        self.quad_stats: Tuple[float, float] = (0.0, 0.05)
+        self.logical_align_conf: float = 0.0
         self._excl_mask = _build_exclusion_mask(self.grid_size, radius=1, device=self.device)
 
     def _augment_support(self, support_imgs: torch.Tensor) -> torch.Tensor:
@@ -152,6 +245,7 @@ class SpecGateAD:
         self,
         sem_grids: torch.Tensor,
         spec_out: Optional[Dict[str, object]] = None,
+        cls_tokens: Optional[torch.Tensor] = None,
     ) -> "SpecGateAD":
         """Enroll pre-extracted features from K normal shots (identical math to .fit())."""
         sem_grids = sem_grids.to(self.device, dtype=torch.float32)
@@ -202,6 +296,45 @@ class SpecGateAD:
         else:
             self.gate_weights = {name: 0.0 for name in SUBBAND_NAMES}
 
+        # v0.4: calibrate reference HH1 MAD for test-time noise-aware gate damping
+        if spec_out is not None and "level1_details" in spec_out:
+            self.ref_hh1_mad = _hh1_mad(spec_out["level1_details"]["HH1"])
+
+        # v0.4: calibrate free global logical consistency bank ([CLS] + 2x2 quadrants)
+        if self.cfg.use_global_logical and cls_tokens is not None:
+            cls_t = F.normalize(cls_tokens.to(self.device, dtype=torch.float32), p=2, dim=-1)
+            quads = _quadrant_pool(sem_grids)  # (K, 4, D)
+            self.cls_bank = cls_t
+            self.quad_bank = quads
+            if k_shots >= 2:
+                sim_cls = torch.matmul(cls_t, cls_t.T)
+                sim_cls.fill_diagonal_(-1.0)
+                d_cls = 1.0 - sim_cls.max(dim=-1).values
+                mu_c = float(d_cls.mean().item())
+                sig_c = float(max(d_cls.std(unbiased=False).item(), 0.03))
+                self.cls_stats = (mu_c, sig_c)
+
+                d_quad_list = []
+                for idx in range(k_shots):
+                    q_i = quads[idx]  # (4, D)
+                    others = torch.cat([quads[j : j + 1] for j in range(k_shots) if j != idx], dim=0)
+                    # Same-quadrant cosine distance to nearest normal reference shot
+                    sim_q = (q_i.unsqueeze(0) * others).sum(dim=-1)  # (K-1, 4)
+                    d_quad_list.append((1.0 - sim_q.max(dim=0).values).mean())
+                d_q = torch.stack(d_quad_list)
+                mu_q = float(d_q.mean().item())
+                sig_q = float(max(d_q.std(unbiased=False).item(), 0.03))
+                self.quad_stats = (mu_q, sig_q)
+                self.logical_align_conf = float(min(1.0, max(0.0, 1.0 - mu_q / 0.35)))
+            else:
+                self.cls_stats = (0.05, 0.05)
+                self.quad_stats = (0.05, 0.05)
+                self.logical_align_conf = 0.0
+        else:
+            self.cls_bank = None
+            self.quad_bank = None
+            self.logical_align_conf = 0.0
+
         return self
 
     @torch.no_grad()
@@ -212,9 +345,23 @@ class SpecGateAD:
             support_images: Tensor of shape (K, 3, H, W) with values in [0, 1].
         """
         imgs = self._augment_support(support_images.to(self.device, dtype=torch.float32))
-        sem_grids = self.semantic(imgs)
+        if self.cfg.use_test_time_denoise:
+            rates = [_compute_impulse_rate_and_median(imgs[i : i + 1])[1] for i in range(imgs.shape[0])]
+            self.ref_impulse_rate = float(max(rates)) if rates else 0.0
+        if self.cfg.use_tone_align:
+            w_rgb = torch.tensor([0.299, 0.587, 0.114], device=self.device, dtype=imgs.dtype).view(1, 3, 1, 1)
+            luma = (imgs * w_rgb).sum(dim=1)
+            meds = torch.tensor([float(luma[i].median().item()) for i in range(imgs.shape[0])])
+            self.ref_luma_median = float(meds.median().item())
+            self.ref_luma_std = float(meds.std(unbiased=False).item()) if meds.numel() > 1 else 0.04
+
+        if self.cfg.use_global_logical:
+            sem_grids, cls_tokens = self.semantic(imgs, return_cls=True)
+        else:
+            sem_grids = self.semantic(imgs)
+            cls_tokens = None
         spec_out = self.spectral(imgs) if self.cfg.use_spectral else None
-        return self.fit_features(sem_grids, spec_out)
+        return self.fit_features(sem_grids, spec_out, cls_tokens=cls_tokens)
 
     def memory_footprint_mb(self) -> float:
         """Report exact memory bank storage in MB (FP16 semantic + FP32 spectral)."""
@@ -232,6 +379,7 @@ class SpecGateAD:
         sem_grids: torch.Tensor,
         spec_out: Dict[str, object],
         out_size: Tuple[int, int],
+        cls_tokens: Optional[torch.Tensor] = None,
     ) -> Dict[str, torch.Tensor]:
         """Score a batch from pre-extracted features (identical math to .predict())."""
         if self.sem_bank is None:
@@ -249,11 +397,25 @@ class SpecGateAD:
             min=0.0,
         )
 
+        # v0.4: Test-time noise-aware NSR gate damping (triggers ONLY when query HH1 MAD spikes)
+        active_gates = self.gate_weights
+        if self.cfg.use_test_time_gate and self.cfg.use_spectral and "level1_details" in spec_out:
+            q_mad = _hh1_mad(spec_out["level1_details"]["HH1"])
+            noise_ratio = q_mad / (self.ref_hh1_mad + 0.015)
+            if noise_ratio > 1.6:
+                damp = 1.0 / (noise_ratio ** 1.5)
+                damped = {
+                    k: (v * damp if k in ("LH1", "HL1", "HH1") else v)
+                    for k, v in self.gate_weights.items()
+                }
+                total_w = sum(damped.values()) + 1e-8
+                active_gates = {k: v / total_w for k, v in damped.items()}
+
         z_spec = torch.zeros_like(z_sem)
         if self.cfg.use_spectral:
             subband_grids = spec_out["subband_grids"]
             for name in SUBBAND_NAMES:
-                w_b = self.gate_weights[name]
+                w_b = active_gates[name]
                 if w_b <= 0.0:
                     continue
                 q_flat = subband_grids[name].to(self.device, dtype=torch.float32).reshape(b * g * g, 3)
@@ -279,7 +441,7 @@ class SpecGateAD:
             coarse_map=coarse.unsqueeze(1),
             reflectance=reflectance,
             level1_details=level1_details,
-            gate_weights=self.gate_weights,
+            gate_weights=active_gates,
             out_size=out_size,
         ).squeeze(1)
 
@@ -291,6 +453,30 @@ class SpecGateAD:
         flat_map = coarse_smooth.reshape(b, -1)
         top_k_px = max(1, int(round(flat_map.shape[1] * self.cfg.image_score_top_q)))
         img_scores = torch.topk(flat_map, k=top_k_px, dim=-1).values.mean(dim=-1)
+
+        # v0.4: Free global logical & spatial-composition consistency fusion
+        if (
+            self.cfg.use_global_logical
+            and cls_tokens is not None
+            and self.cls_bank is not None
+            and self.quad_bank is not None
+            and self.logical_align_conf > 0.05
+        ):
+            cls_q = F.normalize(cls_tokens.to(self.device, dtype=torch.float32), p=2, dim=-1)
+            sim_c = torch.matmul(cls_q, self.cls_bank.T)
+            d_c = 1.0 - sim_c.max(dim=-1).values
+            z_c = torch.clamp((d_c - self.cls_stats[0]) / max(self.cls_stats[1], 0.03), min=0.0)
+            z_c = 5.0 * torch.tanh(z_c / 5.0)
+
+            quads_q = _quadrant_pool(sem_grids)  # (B, 4, D)
+            # Match each quadrant to same spatial quadrant across K support shots
+            sim_q = torch.einsum("bqd,kqd->bkq", quads_q, self.quad_bank)  # (B, K, 4)
+            d_q = (1.0 - sim_q.max(dim=1).values).mean(dim=-1)
+            z_q = torch.clamp((d_q - self.quad_stats[0]) / max(self.quad_stats[1], 0.03), min=0.0)
+            z_q = 5.0 * torch.tanh(z_q / 5.0)
+
+            z_log = 0.5 * (z_c + z_q)
+            img_scores = img_scores + (self.cfg.logical_weight * self.logical_align_conf) * z_log
 
         return {
             "anomaly_maps": refined,
@@ -377,9 +563,21 @@ class SpecGateAD:
         imgs = query_images.to(self.device, dtype=torch.float32)
         _, _, h_in, w_in = imgs.shape
         target_size = out_size or (h_in, w_in)
-        sem_grids = self.semantic(imgs)
+
+        if self.cfg.use_test_time_denoise:
+            imgs = _selective_impulse_denoise(imgs, self.ref_impulse_rate)
+        sem_imgs = (
+            _monotonic_tone_align(imgs, self.ref_luma_median, self.ref_luma_std)
+            if self.cfg.use_tone_align
+            else imgs
+        )
+        if self.cfg.use_global_logical:
+            sem_grids, cls_tokens = self.semantic(sem_imgs, return_cls=True)
+        else:
+            sem_grids = self.semantic(sem_imgs)
+            cls_tokens = None
         spec_out = self.spectral(imgs)
-        return self.predict_features(sem_grids, spec_out, out_size=target_size)
+        return self.predict_features(sem_grids, spec_out, out_size=target_size, cls_tokens=cls_tokens)
 
     @torch.no_grad()
     def benchmark_latency_ms(

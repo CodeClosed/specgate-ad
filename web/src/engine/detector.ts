@@ -848,6 +848,112 @@ function computeZeroWeights(): Record<SubbandName, number> {
   return w;
 }
 
+function median9(a0: number, a1: number, a2: number, a3: number, a4: number, a5: number, a6: number, a7: number, a8: number): number {
+  const arr = [a0, a1, a2, a3, a4, a5, a6, a7, a8];
+  arr.sort((x, y) => x - y);
+  return arr[4];
+}
+
+function measureImpulseRate(img: RgbImage): number {
+  const { width, height, data } = img;
+  if (width < 3 || height < 3) return 0;
+  let spikes = 0;
+  // Fast stride-2 check keeps overhead <0.3ms on 256x256 images
+  let total = 0;
+  for (let y = 1; y < height - 1; y += 2) {
+    for (let x = 1; x < width - 1; x += 2) {
+      const o = (y * width + x) * 4;
+      const r = data[o];
+      const g = data[o + 1];
+      const b = data[o + 2];
+      total++;
+      const isRail = r <= 8 || r >= 247 || g <= 8 || g >= 247 || b <= 8 || b >= 247;
+      if (!isRail) continue;
+      // Check against luminance of 4-neighborhood median estimate quickly
+      const cL = 0.299 * r + 0.587 * g + 0.114 * b;
+      const nb = (nx: number, ny: number) => {
+        const i = (ny * width + nx) * 4;
+        return 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      };
+      const m = median9(
+        nb(x - 1, y - 1), nb(x, y - 1), nb(x + 1, y - 1),
+        nb(x - 1, y),     cL,           nb(x + 1, y),
+        nb(x - 1, y + 1), nb(x, y + 1), nb(x + 1, y + 1),
+      );
+      if (Math.abs(cL - m) > 18) spikes++;
+    }
+  }
+  return total > 0 ? spikes / total : 0;
+}
+
+/** v0.4 Selective 3x3 impulse denoiser: touches ONLY isolated rail-spike pixels when rate spikes. */
+function selectiveImpulseDenoise(img: RgbImage, refImpulseRate: number): RgbImage {
+  const rate = measureImpulseRate(img);
+  if (rate <= refImpulseRate + 0.004) return img;
+  const { width, height, data } = img;
+  const out = new Uint8ClampedArray(data);
+  for (let y = 0; y < height; y++) {
+    const ym1 = y > 0 ? y - 1 : 0;
+    const yp1 = y + 1 < height ? y + 1 : height - 1;
+    for (let x = 0; x < width; x++) {
+      const xm1 = x > 0 ? x - 1 : 0;
+      const xp1 = x + 1 < width ? x + 1 : width - 1;
+      const o = (y * width + x) * 4;
+      const r = data[o];
+      const g = data[o + 1];
+      const b = data[o + 2];
+      const isRail = r <= 8 || r >= 247 || g <= 8 || g >= 247 || b <= 8 || b >= 247;
+      if (!isRail) continue;
+      for (let c = 0; c < 3; c++) {
+        const m = median9(
+          data[(ym1 * width + xm1) * 4 + c],
+          data[(ym1 * width + x) * 4 + c],
+          data[(ym1 * width + xp1) * 4 + c],
+          data[(y * width + xm1) * 4 + c],
+          data[o + c],
+          data[(y * width + xp1) * 4 + c],
+          data[(yp1 * width + xm1) * 4 + c],
+          data[(yp1 * width + x) * 4 + c],
+          data[(yp1 * width + xp1) * 4 + c],
+        );
+        if (Math.abs(data[o + c] - m) > 18) out[o + c] = m;
+      }
+    }
+  }
+  return { width, height, data: out };
+}
+
+function computeHh1Mad(hh1: Float32Array): number {
+  if (hh1.length === 0) return 0.02;
+  const med = quantileFast(hh1, 0.5);
+  const absDev = new Float32Array(hh1.length);
+  for (let i = 0; i < hh1.length; i++) absDev[i] = Math.abs(hh1[i] - med);
+  return 1.4826 * quantileFast(absDev, 0.5);
+}
+
+/** v0.4 Anomaly-edge coherence confidence in [0, 1] (keeps diffuse/translucent anomalies smooth). */
+function computeSharpnessConfidence(
+  reflectance: Float32Array,
+  smoothUp: Float32Array,
+  size: number,
+): number {
+  const { mag } = computeSobel(reflectance, size);
+  const edgeNorm = robust01Norm(mag);
+  const coreNorm = robust01Norm(smoothUp);
+  let num = 0;
+  let den = 0;
+  let bgSum = 0;
+  for (let i = 0; i < edgeNorm.length; i++) {
+    const w = coreNorm[i] * coreNorm[i];
+    num += edgeNorm[i] * w;
+    den += w;
+    bgSum += edgeNorm[i];
+  }
+  const anomEdge = num / (den + 1e-5);
+  const bgEdge = bgSum / Math.max(1, edgeNorm.length) + 1e-5;
+  return Math.max(0, Math.min(1, (anomEdge / bgEdge - 0.65) / 0.65));
+}
+
 /** Outlier-resistant LOSO cutoff calibration shared across SpecGate-AD and both baselines. */
 function calibrateThresholdFromScores(scores: readonly number[], kShots: number): number {
   if (scores.length === 0) return 1.85;
@@ -893,6 +999,8 @@ export function enrollSupport(
   const rgbShots: Float32Array[] = [];
   const specShotsByBand = {} as Record<SubbandName, Float32Array[]>;
   const naiveShotsByBand = {} as Record<SubbandName, Float32Array[]>;
+  let refImpulseRate = 0;
+  let refHh1MadSum = 0;
   for (const name of SUBBAND_NAMES) {
     specShotsByBand[name] = [];
     naiveShotsByBand[name] = [];
@@ -900,6 +1008,8 @@ export function enrollSupport(
 
   for (let i = 0; i < kShots; i++) {
     const img = normals[i];
+    const impRate = measureImpulseRate(img);
+    if (impRate > refImpulseRate) refImpulseRate = impRate;
     const specMain = extractSpectralFeatures(img, {
       workSize,
       gridSize,
@@ -907,6 +1017,7 @@ export function enrollSupport(
       retinexEps: cfg.retinexEps,
       useRetinex: cfg.useRetinex,
     });
+    refHh1MadSum += computeHh1Mad(specMain.level1Details.HH1);
     const specNoRet = cfg.useRetinex
       ? extractSpectralFeatures(img, {
           workSize,
@@ -1092,6 +1203,8 @@ export function enrollSupport(
     rgbStats,
     rgbThreshold,
     naiveThreshold,
+    refImpulseRate,
+    refHh1Mad: refHh1MadSum / Math.max(1, kShots),
   };
 }
 
@@ -1161,7 +1274,9 @@ export function inspectImage(
   const patchCount = gridSize * gridSize;
   const totalBankCount = bank.shotCount * patchCount;
 
-  const specMain: SpectralFeatures = extractSpectralFeatures(query, {
+  const cleanQuery = selectiveImpulseDenoise(query, bank.refImpulseRate ?? 0);
+
+  const specMain: SpectralFeatures = extractSpectralFeatures(cleanQuery, {
     workSize,
     gridSize,
     retinexSigmas: cfg.retinexSigmas,
@@ -1169,7 +1284,8 @@ export function inspectImage(
     useRetinex: cfg.useRetinex,
   });
 
-  const specNoRet = cfg.useRetinex
+  // Un-guarded baseline features see the raw query so stress comparisons stay honest
+  const specNoRet = cfg.useRetinex || cleanQuery !== query
     ? extractSpectralFeatures(query, {
         workSize,
         gridSize,
@@ -1199,11 +1315,30 @@ export function inspectImage(
     zSemGrid[i] = Math.max(0, (dSem[i] - bank.semStats.mu) / semDenom);
   }
 
-  const gateWeights = !cfg.useSpectral
+  let gateWeights = !cfg.useSpectral
     ? computeZeroWeights()
     : cfg.useVarianceGate
       ? softmaxNegative(bank.noiseFloors, cfg.gateTemperature)
       : computeUniformWeights();
+
+  // v0.4 Test-time noise-aware NSR gate damping (fires ONLY when query HH1 MAD spikes >1.6x ref)
+  if (cfg.useSpectral && cfg.useVarianceGate && bank.refHh1Mad !== undefined) {
+    const qMad = computeHh1Mad(specMain.level1Details.HH1);
+    const noiseRatio = qMad / (bank.refHh1Mad + 0.015);
+    if (noiseRatio > 1.6) {
+      const damp = 1 / Math.pow(noiseRatio, 1.5);
+      const damped = { ...gateWeights };
+      damped.LH1 *= damp;
+      damped.HL1 *= damp;
+      damped.HH1 *= damp;
+      let sumW = 0;
+      for (const n of SUBBAND_NAMES) sumW += damped[n];
+      if (sumW > 1e-8) {
+        for (const n of SUBBAND_NAMES) damped[n] /= sumW;
+        gateWeights = damped;
+      }
+    }
+  }
 
   const zSpecGrid = cfg.useSpectral
     ? scoreSpectralGrid(
@@ -1233,6 +1368,12 @@ export function inspectImage(
   const smoothSigma = Math.max(1.0, cfg.gaussianSigmaFallback);
   const smoothUp = fastGaussianBlur2D(coarseMap, workSize, workSize, smoothSigma);
 
+  // v0.4 Anomaly-edge coherence confidence keeps diffuse/translucent defects smooth
+  const sharpConf =
+    cfg.useGuidedUpsample || cfg.useMorphRefinement
+      ? computeSharpnessConfidence(specMain.reflectance, smoothUp, workSize)
+      : 1.0;
+
   // Stage 4A: Residual Edge-Preserving Guided Upsampling
   let guidedMap: Float32Array;
   if (cfg.useGuidedUpsample) {
@@ -1244,9 +1385,10 @@ export function inspectImage(
     for (let i = 0; i < shifted.length; i++) shifted[i] = specMain.reflectance[i] - minRef;
     const guide = robust01Norm(shifted);
     const filtered = fastGuidedFilter(guide, smoothUp, workSize, workSize, cfg.guidedRadius, cfg.guidedEps);
+    const effBlend = cfg.guidedBlend * sharpConf;
     guidedMap = new Float32Array(workSize * workSize);
     for (let i = 0; i < guidedMap.length; i++) {
-      guidedMap[i] = (1 - cfg.guidedBlend) * smoothUp[i] + cfg.guidedBlend * filtered[i];
+      guidedMap[i] = (1 - effBlend) * smoothUp[i] + effBlend * filtered[i];
     }
   } else {
     guidedMap = new Float32Array(smoothUp);
@@ -1280,7 +1422,7 @@ export function inspectImage(
 
     const refNorm = robust01Norm(guidedMap);
     const l1Conf = Math.min(1, Math.max(0, (gL1Sum - 0.15) / 0.25)) ** 2;
-    const boostScale = cfg.morphBoostBeta * l1Conf;
+    const boostScale = cfg.morphBoostBeta * l1Conf * sharpConf;
 
     const boosted = new Float32Array(workSize * workSize);
     for (let i = 0; i < boosted.length; i++) {
@@ -1289,7 +1431,12 @@ export function inspectImage(
     }
     const closed = morphClose(boosted, workSize, workSize, cfg.morphCleanupKernel);
     const opened = morphOpen(closed, workSize, workSize, cfg.morphCleanupKernel);
-    finalMap = fastGaussianBlur2D(opened, workSize, workSize, 1.0);
+    const cleaned = fastGaussianBlur2D(opened, workSize, workSize, 1.0);
+    const smoothOnly = fastGaussianBlur2D(boosted, workSize, workSize, 1.0);
+    finalMap = new Float32Array(workSize * workSize);
+    for (let i = 0; i < finalMap.length; i++) {
+      finalMap[i] = (1 - sharpConf) * smoothOnly[i] + sharpConf * cleaned[i];
+    }
   } else {
     finalMap = new Float32Array(guidedMap);
   }
@@ -1338,8 +1485,8 @@ export function inspectImage(
   );
   const naiveScore = topQMean(naiveWavelet, cfg.imageScoreTopQ);
 
-  // Side-by-side comparison 2: Raw RGB Patch Baseline (reuse already-resampled RGB planes)
-  const rgbGrid = extractRgbGrid(specMain.r, specMain.g, specMain.b, workSize, gridSize);
+  // Side-by-side comparison 2: Raw RGB Patch Baseline (uses raw un-denoised query for honest comparison)
+  const rgbGrid = extractRgbGrid(specNoRet.r, specNoRet.g, specNoRet.b, workSize, gridSize);
   const dRgb = knnL2Distances(rgbGrid, patchCount, bank.rgbBank, totalBankCount, RGB_DIM, cfg.knnK);
   const zRgbGrid = new Float32Array(patchCount);
   const rgbDenom = Math.max(bank.rgbStats.sigma, cfg.zscoreSigmaFloor);

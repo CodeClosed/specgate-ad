@@ -224,4 +224,36 @@ describe("SpecGate-AD v0.3 browser detector", () => {
     expect(anomRes.imageScore).toBeGreaterThan(cleanRes.imageScore);
     expect(cleanRes.verdict).toBe("PASS");
   });
+
+  it("activates v0.4 impulse guard and noise-aware gate damping under heavy Step-2 noise", () => {
+    const normals = [0, 1, 2].map((seed) =>
+      generateFactorySample("metal_nut", { variant: "normal", seed }),
+    );
+    const bank = enrollSupport(normals, DEFAULT_ENGINE_CONFIG);
+    const clean = generateFactorySample("metal_nut", { variant: "normal", seed: 4 });
+    const spNoisy = applyCorruption(clean, {
+      lighting: "clean",
+      gaussianSigma: 0,
+      saltPepperPct: 5,
+      seed: 12,
+    });
+    const gaussNoisy = applyCorruption(clean, {
+      lighting: "clean",
+      gaussianSigma: 28,
+      saltPepperPct: 0,
+      seed: 12,
+    });
+
+    const resClean = inspectImage(bank, clean);
+    const resSp = inspectImage(bank, spNoisy);
+    const resGauss = inspectImage(bank, gaussNoisy);
+
+    // Clean stays untouched & passes cleanly
+    expect(resClean.verdict).toBe("PASS");
+    // Salt-and-pepper guard drastically beats un-guarded Naive Wavelet baseline
+    expect(resSp.imageScore).toBeLessThan(resSp.baselineScores.naiveWavelet);
+    expect(resSp.imageScore).toBeLessThan(1.85);
+    // Heavy Gaussian noise automatically damps Level-1 gate share vs clean
+    expect(resGauss.l1Share).toBeLessThan(resClean.l1Share);
+  });
 });

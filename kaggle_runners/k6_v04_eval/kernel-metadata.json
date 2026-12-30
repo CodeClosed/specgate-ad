@@ -1,0 +1,21 @@
+{
+  "id": "vihaanvarshney300406/specgate-ad-v04-mvtecad2-and-stress",
+  "title": "SpecGate-AD v0.4 MVTec AD 2 & Stress Eval",
+  "code_file": "run_v04_mvtecad2_stress.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "keywords": [
+    "gpu"
+  ],
+  "dataset_sources": [
+    "vihaanvarshney300406/specgate-ad-src",
+    "ipythonx/mvtec-ad",
+    "zaidenthiha/mvtec-ad-2-dataset"
+  ],
+  "competition_sources": [],
+  "kernel_sources": []
+}
