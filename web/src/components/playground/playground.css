@@ -440,6 +440,90 @@
   cursor: pointer;
 }
 
+.pg-focus-strip {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.pg-focus-strip__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.pg-focus-strip__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  min-width: 0;
+}
+
+.pg-focus-strip__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.pg-focus-strip__hint {
+  font-size: 0.8rem;
+  color: var(--muted);
+  line-height: 1.38;
+}
+
+.pg-focus-strip__slider,
+.pg-sensitivity-bar__slider {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+}
+
+.pg-focus-strip__slider input[type="range"],
+.pg-sensitivity-bar__slider input[type="range"] {
+  width: 100%;
+  accent-color: var(--cobalt);
+  cursor: pointer;
+}
+
+.pg-sensitivity-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--border);
+}
+
+.pg-sensitivity-bar__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.pg-sensitivity-bar__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
 /* Step 2: Canvas + Controls Grid */
 .pg-step2-grid {
   display: grid;

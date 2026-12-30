@@ -1,13 +1,25 @@
-import { AlertTriangle, CheckCircle2, Clock, Gauge, ScanLine, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Gauge, RotateCcw, ScanLine, ShieldCheck } from "lucide-react";
 import type { InspectionResult } from "../../engine";
 
 export interface VerdictBannerProps {
   result: InspectionResult;
   shotCount: number;
   showMath: boolean;
+  autoThreshold?: number;
+  thresholdScale?: number;
+  onThresholdScaleChange?: (scale: number) => void;
+  showSensitivity?: boolean;
 }
 
-export function VerdictBanner({ result, shotCount, showMath }: VerdictBannerProps) {
+export function VerdictBanner({
+  result,
+  shotCount,
+  showMath,
+  autoThreshold,
+  thresholdScale = 1.0,
+  onThresholdScaleChange,
+  showSensitivity = false,
+}: VerdictBannerProps) {
   const isDefect = result.verdict === "DEFECT";
   const scoreRatio = Math.min(1, result.imageScore / Math.max(0.5, result.threshold * 2.0));
   const cutoffPct = Math.min(92, Math.max(12, (result.threshold / Math.max(0.5, result.threshold * 2.0)) * 100));
@@ -102,6 +114,53 @@ export function VerdictBanner({ result, shotCount, showMath }: VerdictBannerProp
           </span>
         </div>
       </div>
+
+      {showSensitivity && onThresholdScaleChange && (
+        <div className="pg-sensitivity-bar">
+          <div className="pg-sensitivity-bar__top">
+            <span className="pg-sensitivity-bar__title">
+              Cutoff Sensitivity
+              <span className="pg-count-pill mono-num">
+                {Math.abs(thresholdScale - 1.0) < 0.005
+                  ? `Auto (${(autoThreshold ?? result.threshold).toFixed(2)})`
+                  : `${thresholdScale.toFixed(2)}× → ${result.threshold.toFixed(2)}`}
+              </span>
+            </span>
+            {Math.abs(thresholdScale - 1.0) >= 0.005 && (
+              <button
+                type="button"
+                className="pg-mini-btn"
+                onClick={() => onThresholdScaleChange(1.0)}
+              >
+                <RotateCcw size={12} strokeWidth={2} aria-hidden="true" />
+                Auto
+              </button>
+            )}
+          </div>
+          <label className="pg-sensitivity-bar__slider">
+            <span className="sr-only">Adjust defect cutoff sensitivity multiplier</span>
+            <input
+              type="range"
+              min={0.25}
+              max={2.0}
+              step={0.05}
+              value={thresholdScale}
+              onChange={(e) => onThresholdScaleChange(Number(e.target.value))}
+            />
+            <span className="pg-slider-ticks">
+              <span>
+                <span className="pg-meter-lbl__long">0.25× More sensitive</span>
+                <span className="pg-meter-lbl__short mono-num">0.25×</span>
+              </span>
+              <span className="mono-num">1.00× Auto</span>
+              <span>
+                <span className="pg-meter-lbl__long">2.00× Stricter</span>
+                <span className="pg-meter-lbl__short mono-num">2.00×</span>
+              </span>
+            </span>
+          </label>
+        </div>
+      )}
 
       {showMath && (
         <div className="math-note pg-math-compact">

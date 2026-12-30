@@ -78,6 +78,8 @@ export interface EngineConfig {
   readonly morphCleanupKernel: number;
   readonly gaussianSigmaFallback: number;
   readonly imageScoreTopQ: number;
+  /** Multiplier applied to the auto-calibrated cutoff threshold (0.25..2.0; default 1.0). */
+  readonly thresholdScale: number;
   readonly useSpectral: boolean;
   readonly useRetinex: boolean;
   readonly useVarianceGate: boolean;
@@ -103,6 +105,7 @@ export const DEFAULT_ENGINE_CONFIG: EngineConfig = {
   morphCleanupKernel: 3,
   gaussianSigmaFallback: 2.0,
   imageScoreTopQ: 0.005,
+  thresholdScale: 1.0,
   useSpectral: true,
   useRetinex: true,
   useVarianceGate: true,

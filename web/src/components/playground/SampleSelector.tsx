@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import { CheckCircle2, ImagePlus, Trash2, Upload, X } from "lucide-react";
+import { CheckCircle2, ImagePlus, RotateCcw, Trash2, Upload, X } from "lucide-react";
 import { SAMPLE_PRESETS, type SamplePresetInfo } from "../../data";
 import {
   generateFactorySample,
@@ -28,6 +28,8 @@ export interface SampleSelectorProps {
   uploadedTest: UploadedPhoto | null;
   onSetUploadedTest: (photo: UploadedPhoto | null) => void;
   onLoadDemoFromUpload: () => void;
+  uploadCropPct: number;
+  onUploadCropPctChange: (pct: number) => void;
   showMath: boolean;
 }
 
@@ -99,6 +101,8 @@ export function SampleSelector({
   uploadedTest,
   onSetUploadedTest,
   onLoadDemoFromUpload,
+  uploadCropPct,
+  onUploadCropPctChange,
   showMath,
 }: SampleSelectorProps) {
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -127,7 +131,7 @@ export function SampleSelector({
     try {
       const decoded: UploadedPhoto[] = [];
       for (const file of list) {
-        const image = await decodeImageFileToRgb(file, 256);
+        const image = await decodeImageFileToRgb(file, 512);
         decoded.push({
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           name: file.name,
@@ -149,7 +153,7 @@ export function SampleSelector({
     setUploadError(null);
     setDecoding(true);
     try {
-      const image = await decodeImageFileToRgb(file, 256);
+      const image = await decodeImageFileToRgb(file, 512);
       onSetUploadedTest({
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         name: file.name,
@@ -370,7 +374,11 @@ export function SampleSelector({
                 />
                 <div className="pg-test-preview-info">
                   <span className="pg-test-preview-name">{uploadedTest.name}</span>
-                  <span className="pg-test-preview-sub">Center-cropped cleanly to 256×256 px</span>
+                  <span className="pg-test-preview-sub">
+                    {uploadCropPct > 0
+                      ? `Focused on inner ${100 - uploadCropPct}% · resampled to 256×256 px`
+                      : "Center-cropped cleanly to 512×512 px"}
+                  </span>
                 </div>
                 <button
                   type="button"
@@ -392,6 +400,50 @@ export function SampleSelector({
           {uploadError && (
             <div className="pg-upload-error" role="alert">
               {uploadError}
+            </div>
+          )}
+
+          {(uploadedNormals.length > 0 || uploadedTest !== null) && (
+            <div className="pg-focus-strip">
+              <div className="pg-focus-strip__head">
+                <div className="pg-focus-strip__copy">
+                  <span className="pg-focus-strip__title">
+                    Surface Focus (Trim Outer Margins)
+                    <span className="pg-count-pill mono-num">
+                      {uploadCropPct === 0 ? "Full frame" : `Inner ${100 - uploadCropPct}%`}
+                    </span>
+                  </span>
+                  <span className="pg-focus-strip__hint">
+                    Zoom past bezels or table edges when camera framing shifts slightly between shots.
+                  </span>
+                </div>
+                {uploadCropPct > 0 && (
+                  <button
+                    type="button"
+                    className="pg-mini-btn"
+                    onClick={() => onUploadCropPctChange(0)}
+                  >
+                    <RotateCcw size={13} strokeWidth={2} aria-hidden="true" />
+                    Reset
+                  </button>
+                )}
+              </div>
+              <label className="pg-focus-strip__slider">
+                <span className="sr-only">Trim outer margin percentage</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={60}
+                  step={5}
+                  value={uploadCropPct}
+                  onChange={(e) => onUploadCropPctChange(Number(e.target.value))}
+                />
+                <span className="pg-slider-ticks">
+                  <span>0% (Full photo)</span>
+                  <span className="mono-num">30%</span>
+                  <span>60% (Tight zoom)</span>
+                </span>
+              </label>
             </div>
           )}
 

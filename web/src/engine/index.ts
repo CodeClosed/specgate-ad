@@ -21,6 +21,7 @@ export {
 
 export {
   bilinearResample2D,
+  cropCenterZoom,
   extractSpectralFeatures,
   fastGaussianBlur2D,
   haarDwt2D,

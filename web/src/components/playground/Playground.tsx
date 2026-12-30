@@ -4,6 +4,7 @@ import {
   DEFAULT_ENGINE_CONFIG,
   applyBrushStrokes,
   applyCorruption,
+  cropCenterZoom,
   enrollSupport,
   generateFactorySample,
   inspectImage,
@@ -83,6 +84,7 @@ export function Playground({ showMath }: { showMath: boolean }) {
 
   const [uploadedNormals, setUploadedNormals] = useState<UploadedPhoto[]>([]);
   const [uploadedTest, setUploadedTest] = useState<UploadedPhoto | null>(null);
+  const [uploadCropPct, setUploadCropPct] = useState<number>(0);
 
   const [brushKind, setBrushKind] = useState<DefectBrushKind>("scratch");
   const [brushRadius, setBrushRadius] = useState<number>(4);
@@ -98,13 +100,14 @@ export function Playground({ showMath }: { showMath: boolean }) {
   // Throttle high-frequency slider drags onto rAF so interaction stays effortless.
   const settledCorruption = useRafValue(corruption);
   const settledConfig = useRafValue(config);
+  const settledUploadCropPct = useRafValue(uploadCropPct);
 
   // 1) Memoized normal support bank enrollment
   const supportBank = useMemo(() => {
     if (mode === "upload") {
       if (uploadedNormals.length === 0) return null;
       return enrollSupport(
-        uploadedNormals.map((p) => p.image),
+        uploadedNormals.map((p) => cropCenterZoom(p.image, settledUploadCropPct, 256)),
         settledConfig,
       );
     }
@@ -112,15 +115,15 @@ export function Playground({ showMath }: { showMath: boolean }) {
       generateFactorySample(presetId, { variant: "normal", seed, size: 256 }),
     );
     return enrollSupport(normals, settledConfig);
-  }, [mode, presetId, shotCount, uploadedNormals, settledConfig]);
+  }, [mode, presetId, shotCount, uploadedNormals, settledUploadCropPct, settledConfig]);
 
   // 2) Base test image (unpainted, uncorrupted)
   const baseTestImage = useMemo(() => {
     if (mode === "upload") {
-      return uploadedTest ? uploadedTest.image : null;
+      return uploadedTest ? cropCenterZoom(uploadedTest.image, settledUploadCropPct, 256) : null;
     }
     return generateFactorySample(presetId, { variant, seed: TEST_SEED, size: 256 });
-  }, [mode, presetId, variant, uploadedTest]);
+  }, [mode, presetId, variant, uploadedTest, settledUploadCropPct]);
 
   // Fallback blank 256x256 placeholder only when upload mode has no test photo yet
   const fallbackCanvasImage = useMemo(() => {
@@ -190,6 +193,7 @@ export function Playground({ showMath }: { showMath: boolean }) {
   const handleResetConfig = useCallback(() => {
     setConfig({ ...DEFAULT_ENGINE_CONFIG });
     setShotCount(3);
+    setUploadCropPct(0);
   }, []);
 
   const handleAddNormals = useCallback((photos: UploadedPhoto[]) => {
@@ -245,6 +249,8 @@ export function Playground({ showMath }: { showMath: boolean }) {
         uploadedTest={uploadedTest}
         onSetUploadedTest={handleSetUploadedTest}
         onLoadDemoFromUpload={handleLoadDemoFromUpload}
+        uploadCropPct={uploadCropPct}
+        onUploadCropPctChange={setUploadCropPct}
         showMath={showMath}
       />
 
@@ -289,7 +295,15 @@ export function Playground({ showMath }: { showMath: boolean }) {
 
         {result && supportBank && displayQueryImage ? (
           <>
-            <VerdictBanner result={result} shotCount={activeShotCount} showMath={showMath} />
+            <VerdictBanner
+              result={result}
+              shotCount={activeShotCount}
+              showMath={showMath}
+              autoThreshold={supportBank.threshold}
+              thresholdScale={config.thresholdScale}
+              onThresholdScaleChange={(s) => handlePatchConfig({ thresholdScale: s })}
+              showSensitivity={mode === "upload" || Math.abs(config.thresholdScale - 1.0) > 1e-3}
+            />
             <StageXRay
               queryImage={displayQueryImage}
               result={result}

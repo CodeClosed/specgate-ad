@@ -1250,17 +1250,22 @@ export function inspectImage(
   }
 
   // Decoupled image-level score computed from coarse_smooth (top 0.5%)
+  const thresholdScale = Math.min(
+    2.0,
+    Math.max(0.25, Number.isFinite(cfg.thresholdScale) ? cfg.thresholdScale : 1.0),
+  );
+  const effectiveThreshold = bank.threshold * thresholdScale;
   const imageScore = topQMean(smoothUp, cfg.imageScoreTopQ);
-  const verdict: "PASS" | "DEFECT" = imageScore >= bank.threshold ? "DEFECT" : "PASS";
+  const verdict: "PASS" | "DEFECT" = imageScore >= effectiveThreshold ? "DEFECT" : "PASS";
 
   // Smooth bounded confidence around the threshold boundary
-  const margin = (imageScore - bank.threshold) / Math.max(0.5, bank.threshold * 0.45);
+  const margin = (imageScore - effectiveThreshold) / Math.max(0.5, effectiveThreshold * 0.45);
   const probDefect = 1 / (1 + Math.exp(-3.2 * margin));
   const rawConf = verdict === "DEFECT" ? probDefect : 1 - probDefect;
   const confidencePct = Math.round(Math.max(50, Math.min(99.9, rawConf * 100)) * 10) / 10;
 
   // Defect area percentage from refined final map
-  const areaThreshold = bank.threshold * 0.78;
+  const areaThreshold = effectiveThreshold * 0.78;
   let hotCount = 0;
   for (let i = 0; i < finalMap.length; i++) {
     if (finalMap[i] >= areaThreshold) hotCount++;
@@ -1309,7 +1314,7 @@ export function inspectImage(
     verdict,
     confidencePct,
     imageScore,
-    threshold: bank.threshold,
+    threshold: effectiveThreshold,
     defectAreaPct,
     plainSummary: buildPlainSummary(verdict, defectAreaPct, l1Share, l2Share, l3Share, cfg),
     gateWeights,

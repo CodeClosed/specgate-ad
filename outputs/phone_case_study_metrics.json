@@ -1,0 +1,142 @@
+{
+  "dataset": "phone_screen_guard_dataset (full uncropped 512x512, 5 normal refs + damaged_1)",
+  "config": {
+    "backbone": "vit_base_patch14_dinov2.lvd142m",
+    "semantic_size": 448,
+    "spectral_size": 512,
+    "fusion_alpha": 0.75,
+    "gate_temperature": 2.0,
+    "retinex_eps": 0.05,
+    "guided_radius": 4,
+    "guided_blend": 0.45,
+    "morph_boost_beta": 0.12
+  },
+  "models": {
+    "PatchCore": {
+      "name": "PatchCore",
+      "scores": {
+        "damaged_clean": 0.7959,
+        "damaged_glare": 0.7882,
+        "damaged_dark": 0.808
+      },
+      "clean_loo_score": 0.5073,
+      "clean_loo_map_p999": 0.485,
+      "clean_loo_map_max": 0.5071,
+      "separation_ratios": {
+        "damaged_clean": 1.57,
+        "damaged_glare": 1.55,
+        "damaged_dark": 1.59
+      },
+      "peaks": {
+        "damaged_clean": {
+          "max": 0.7894,
+          "x_pct": 60.9,
+          "y_pct": 38.5
+        },
+        "damaged_glare": {
+          "max": 0.7818,
+          "x_pct": 60.9,
+          "y_pct": 38.3
+        },
+        "damaged_dark": {
+          "max": 0.8039,
+          "x_pct": 59.4,
+          "y_pct": 38.9
+        }
+      },
+      "memory_mb": 7.5
+    },
+    "AnomalyDINO": {
+      "name": "AnomalyDINO (V0)",
+      "scores": {
+        "damaged_clean": 17.076,
+        "damaged_glare": 17.0871,
+        "damaged_dark": 17.5949
+      },
+      "clean_loo_score": 1.4722,
+      "clean_loo_map_p999": 1.6324,
+      "clean_loo_map_max": 2.0859,
+      "separation_ratios": {
+        "damaged_clean": 11.6,
+        "damaged_glare": 11.61,
+        "damaged_dark": 11.95
+      },
+      "peaks": {
+        "damaged_clean": {
+          "max": 18.6376,
+          "x_pct": 48.4,
+          "y_pct": 48.4
+        },
+        "damaged_glare": {
+          "max": 18.2596,
+          "x_pct": 48.4,
+          "y_pct": 48.2
+        },
+        "damaged_dark": {
+          "max": 19.5477,
+          "x_pct": 48.6,
+          "y_pct": 48.6
+        }
+      },
+      "memory_mb": 7.5,
+      "gate_weights": {
+        "LH1": 0.0,
+        "HL1": 0.0,
+        "HH1": 0.0,
+        "LH2": 0.0,
+        "HL2": 0.0,
+        "HH2": 0.0,
+        "LL3": 0.0,
+        "LH3": 0.0,
+        "HL3": 0.0,
+        "HH3": 0.0
+      }
+    },
+    "SpecGate-AD": {
+      "name": "SpecGate-AD v0.3",
+      "scores": {
+        "damaged_clean": 13.0499,
+        "damaged_glare": 13.105,
+        "damaged_dark": 13.3778
+      },
+      "clean_loo_score": 1.1043,
+      "clean_loo_map_p999": 1.1911,
+      "clean_loo_map_max": 1.4726,
+      "separation_ratios": {
+        "damaged_clean": 11.82,
+        "damaged_glare": 11.87,
+        "damaged_dark": 12.11
+      },
+      "peaks": {
+        "damaged_clean": {
+          "max": 14.4015,
+          "x_pct": 48.8,
+          "y_pct": 48.6
+        },
+        "damaged_glare": {
+          "max": 14.2476,
+          "x_pct": 49.0,
+          "y_pct": 48.0
+        },
+        "damaged_dark": {
+          "max": 15.0353,
+          "x_pct": 49.0,
+          "y_pct": 48.6
+        }
+      },
+      "memory_mb": 8.086,
+      "gate_weights": {
+        "LH1": 0.1158,
+        "HL1": 0.052,
+        "HH1": 0.1267,
+        "LH2": 0.1379,
+        "HL2": 0.0462,
+        "HH2": 0.1705,
+        "LL3": 0.138,
+        "LH3": 0.0874,
+        "HL3": 0.016,
+        "HH3": 0.1094
+      }
+    }
+  }
+}

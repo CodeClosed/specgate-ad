@@ -397,6 +397,7 @@
 <h2>VI. Limitations, Future Work &amp; Conclusion</h2>
 <p class="noindent"><b>Limitations &amp; Future Work.</b> First, on diffuse translucent MVTec AD&nbsp;2 categories (<code>vial</code>, <code>fruit_jelly</code>), isotropic Gaussian smoothing slightly edges out morphological sharpening on 2-px Boundary-F1 despite SpecGate-AD leading strict AUPRO@0.05. Second, local <i>k</i>-NN patch banks do not directly capture global <i>logical</i> anomalies (e.g., wrong component count), inviting future scene-graph reasoning. Third, extreme mirror glare on curved glass warrants polarization or learned reflectance priors.</p>
 <p><b>Conclusion.</b> SpecGate-AD unifies frozen DINOv2 semantics with MSR-normalized unit-<i>L</i><sub>1</sub> Haar wavelets, a dimensionless NSR Variance Gate, and contour-clean morphological guided refinement. Across MVTec AD (15/15 #1), VisA, MVTec AD&nbsp;2 (#1 AUPRO@0.05), and a 10-condition stress test (10/10 #1 AUPRO@0.05), it establishes consistent improvements in strict localization, robustness, interpretability, and edge efficiency under one single global configuration.</p>
+<p><b>Reproducibility &amp; Live Demo.</b> Source code, verified CSVs, and scripts: <code>github.com/CodeClosed/specgate-ad</code>. Interactive zero-GPU demo (plain-English mode, live glare/noise stress tests, and custom photo upload with surface-crop &amp; sensitivity controls): <code>specgate-ad.vercel.app</code>.</p>
 
 <h2>References</h2>
 <div class="refs">

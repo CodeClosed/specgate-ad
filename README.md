@@ -37,6 +37,7 @@ Follow the guides in order—each builds directly on the previous one:
 | **Step 4** | [`docs/04_kaggle_implementation_roadmap.md`](./docs/04_kaggle_implementation_roadmap.md) | Exact 6-notebook Kaggle execution plan, T4/P100 setup, PyTorch dependencies, ablation table template, hyperparameter defaults, and Kaggle troubleshooting. |
 | **Step 5** | [`docs/05_faculty_proposal_and_viva_qa.md`](./docs/05_faculty_proposal_and_viva_qa.md) | Copy-pasteable 1-page Faculty Synopsis / Abstract + 12 tough viva/review questions with strong, technically rigorous answers. |
 | **Step 6** | [`docs/06_experimental_results.md`](./docs/06_experimental_results.md) | Complete verified Colab Pro Tesla T4 experimental results across MVTec AD (15/15 #1), VisA, MVTec AD 2, 10-condition Stress Test (10/10 #1 `AUPRO@0.05`), ablation, sensitivity, efficiency, and 300 DPI figures. |
+| **Step 7** | [`docs/07_viva_live_demo_script.md`](./docs/07_viva_live_demo_script.md) | 90-second timed live viva demo walkthrough combining slides, the live website, custom smartphone screen-guard test, and 5 rapid-fire faculty follow-ups. |
 
 ---
 
@@ -57,7 +58,7 @@ Full tables, `V0 → V5` ablation, Variance-Gate weights, and 300 DPI figures: [
 
 | Deliverable | File | Description |
 | :--- | :--- | :--- |
-| **Live Web App** | [`web/`](./web/) · [Demo](https://specgate-ad.vercel.app) | React 19 + TypeScript + Vite interactive playground (Plain English ↔ Math Mode, custom photo upload, live defect brush, stress sliders, Smart Gates & benchmark explorer) + [`web/GLOSSARY.md`](./web/GLOSSARY.md). |
+| **Live Web App** | [`web/`](./web/) · [Demo](https://specgate-ad.vercel.app) | React 19 + TypeScript + Vite interactive playground (Plain English ↔ Math Mode, custom photo upload with Surface Focus crop & Cutoff Sensitivity sliders, live defect brush, stress sliders, Smart Gates & benchmark explorer) + [`web/GLOSSARY.md`](./web/GLOSSARY.md). |
 | **IEEE Paper (PDF)** | [`report/specgate_ad_ieee.pdf`](./report/specgate_ad_ieee.pdf) | 6-page two-column IEEE-format research report with native equations, Tables I–V, Figs. 1–6, and 12 references. |
 | **IEEE LaTeX Source** | [`report/specgate_ad_ieee.tex`](./report/specgate_ad_ieee.tex) | Overleaf-ready `IEEEtran` source + [`references.bib`](./report/references.bib) + self-contained `report/figures/`. |
 | **Viva Presentation** | [`presentation/SpecGate_AD_BCSE417P.pptx`](./presentation/SpecGate_AD_BCSE417P.pptx) | 14-slide 16:9 presentation covering gap, architecture, NSR Variance Gate, all benchmarks, stress tests, efficiency, and Q&A. |

@@ -23,3 +23,6 @@ BCSE417P – Research Topics.pdf
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local external stress-test images (third-party Kaggle samples)
+external_stress_samples/

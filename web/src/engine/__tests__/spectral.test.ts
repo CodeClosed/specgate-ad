@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  cropCenterZoom,
   extractSpectralFeatures,
   haarDwt2D,
   multiScaleRetinex,
@@ -160,5 +161,43 @@ describe("spectral stream (unit-L1 Haar DWT & MSR)", () => {
     expect(maxInBlock).toBeGreaterThan(0);
     expect(pooledPeak).toBeLessThan(maxInBlock);
     expect(pooledPeak).toBeCloseTo(maxInBlock * 0.5, 4);
+  });
+
+  it("trims outer margins symmetrically with cropCenterZoom while preserving center content", () => {
+    const size = 100;
+    const img = makeSolidImage(size, size, 10, 10, 10);
+    // White frame border (should be trimmed out at 50% zoom)
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        if (x < 10 || x >= 90 || y < 10 || y >= 90) {
+          const o = (y * size + x) * 4;
+          img.data[o] = 250;
+          img.data[o + 1] = 250;
+          img.data[o + 2] = 250;
+        }
+      }
+    }
+    // Red square centered at (50, 50)
+    for (let y = 44; y < 56; y++) {
+      for (let x = 44; x < 56; x++) {
+        const o = (y * size + x) * 4;
+        img.data[o] = 230;
+        img.data[o + 1] = 20;
+        img.data[o + 2] = 20;
+      }
+    }
+
+    const unchanged = cropCenterZoom(img, 0, 100);
+    expect(unchanged.data[0]).toBe(250);
+
+    const zoomed = cropCenterZoom(img, 50, 64);
+    expect(zoomed.width).toBe(64);
+    expect(zoomed.height).toBe(64);
+    // Corner pixel of zoomed output should now be inside the dark inner surface (no white border)
+    expect(zoomed.data[0]).toBeLessThan(30);
+    // Center pixel should remain red
+    const mid = (32 * 64 + 32) * 4;
+    expect(zoomed.data[mid]).toBeGreaterThan(200);
+    expect(zoomed.data[mid + 1]).toBeLessThan(40);
   });
 });

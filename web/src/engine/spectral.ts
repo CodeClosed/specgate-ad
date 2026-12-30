@@ -563,3 +563,78 @@ export function extractSpectralFeatures(
     },
   };
 }
+
+/**
+ * Trim `insetPct` (0..60) symmetrically from total width/height around the center
+ * and bilinearly resample back to `outSize` (defaults to `img.width`).
+ * Useful for excluding bezels, table edges, or shifting frame borders on uploaded photos.
+ */
+export function cropCenterZoom(
+  img: RgbImage,
+  insetPct: number,
+  outSize?: number,
+): RgbImage {
+  const clamped = Math.max(0, Math.min(60, Number.isFinite(insetPct) ? insetPct : 0));
+  const targetW = outSize ?? img.width;
+  const targetH = outSize ?? img.height;
+
+  if (clamped <= 0.001 && targetW === img.width && targetH === img.height) {
+    return {
+      width: img.width,
+      height: img.height,
+      data: new Uint8ClampedArray(img.data),
+    };
+  }
+
+  const keepFrac = 1 - clamped / 100;
+  const cropW = Math.max(1, img.width * keepFrac);
+  const cropH = Math.max(1, img.height * keepFrac);
+  const x0 = (img.width - cropW) * 0.5;
+  const y0 = (img.height - cropH) * 0.5;
+
+  const out = new Uint8ClampedArray(targetW * targetH * 4);
+  const scaleX = targetW > 1 ? (cropW - 1) / (targetW - 1) : 0;
+  const scaleY = targetH > 1 ? (cropH - 1) / (targetH - 1) : 0;
+  const maxX = img.width - 1;
+  const maxY = img.height - 1;
+
+  for (let y = 0; y < targetH; y++) {
+    const sy = Math.max(0, Math.min(maxY, y0 + y * scaleY));
+    const yLo = Math.floor(sy);
+    const yHi = Math.min(maxY, yLo + 1);
+    const fy = sy - yLo;
+    const invFy = 1 - fy;
+
+    for (let x = 0; x < targetW; x++) {
+      const sx = Math.max(0, Math.min(maxX, x0 + x * scaleX));
+      const xLo = Math.floor(sx);
+      const xHi = Math.min(maxX, xLo + 1);
+      const fx = sx - xLo;
+      const invFx = 1 - fx;
+
+      const i00 = (yLo * img.width + xLo) * 4;
+      const i01 = (yLo * img.width + xHi) * 4;
+      const i10 = (yHi * img.width + xLo) * 4;
+      const i11 = (yHi * img.width + xHi) * 4;
+      const o = (y * targetW + x) * 4;
+
+      const w00 = invFy * invFx;
+      const w01 = invFy * fx;
+      const w10 = fy * invFx;
+      const w11 = fy * fx;
+
+      out[o] = Math.round(
+        img.data[i00] * w00 + img.data[i01] * w01 + img.data[i10] * w10 + img.data[i11] * w11,
+      );
+      out[o + 1] = Math.round(
+        img.data[i00 + 1] * w00 + img.data[i01 + 1] * w01 + img.data[i10 + 1] * w10 + img.data[i11 + 1] * w11,
+      );
+      out[o + 2] = Math.round(
+        img.data[i00 + 2] * w00 + img.data[i01 + 2] * w01 + img.data[i10 + 2] * w10 + img.data[i11 + 2] * w11,
+      );
+      out[o + 3] = 255;
+    }
+  }
+
+  return { width: targetW, height: targetH, data: out };
+}
