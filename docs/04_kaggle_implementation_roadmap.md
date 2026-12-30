@@ -99,11 +99,15 @@ Also run 3 lightweight hyperparameter sweeps (on a fast 4-category dev subset: `
 3. **Robustness Degradation Curves:** Line plots of AUROC & $\text{AUPRO}_{0.05}$ vs. Noise Level ($\sigma$) and Illumination Gamma ($\gamma$) — showing PatchCore & Naive Wavelet dropping steeply while SpecGate-AD stays flat!
 4. **Pareto Scatter Plot:** $\text{AUPRO}_{0.05}$ vs. Inference Latency (ms) & Memory Bank Size (MB).
 
+### Follow-Up Colab Pro L4 Notebooks (`07_*.ipynb`)
+- **`07_colab_mvtecad2.ipynb`:** Selective-extract runner for **MVTec AD 2** (`/train/good/` and `/test_public/` only, skipping ~20 GB of unlabeled `test_private`).
+- **`07_specgate_v04_benchmark.ipynb`:** Head-to-head **`SpecGate-AD v0.3` vs. opt-in `v0.4`** evaluation across MVTec AD 2 (7 cats, `K=1,5`, 2 seeds), MVTec AD (`K=5`, 15 cats), and the 10-condition Stress Test (8 cats), outputting `outputs/v04_experiments/`.
+
 ---
 
 ## 4.3 Common Kaggle Pitfalls (Avoid These Early!)
 
-1. **Data Leakage in Hyperparameter Tuning:** Never tune $\alpha, \tau, \beta$ on all 15 test categories and report those same numbers as "unseen". Tune defaults on a small dev subset (or keep fixed theoretical defaults like $\tau=2.0, \alpha=0.6$) and apply **identical global hyperparameters** across *every* category of MVTec AD, VisA, and MVTec AD 2!
+1. **Data Leakage in Hyperparameter Tuning:** Never tune $\alpha, \tau, \beta$ on all 15 test categories and report those same numbers as "unseen". Tune defaults on a small dev subset (or keep fixed theoretical defaults like $\tau=2.0, \alpha=0.75$) and apply **identical global hyperparameters** across *every* category of MVTec AD, VisA, and MVTec AD 2!
 2. **Memory Leaks Across Categories:** After finishing each category in a loop, call `del bank; torch.cuda.empty_cache()` so GPU RAM never creeps up.
 3. **Slow AUPRO Calculation:** Computing exact connected-component PRO at 1,000 thresholds in pure Python loops is slow. Downsample anomaly maps + GT masks to `256x256` during AUPRO evaluation (standard practice in `anomalib` & PatchCore repos) and sample 200 log-spaced thresholds between min and max scores — makes AUPRO 20x faster with <0.05% numerical difference!
 4. **Background vs. Foreground Masking:** Be consistent! If you enable DINOv2 PCA foreground masking on object categories, enable it identically for both `AnomalyDINO` and `SpecGate-AD` so improvements come strictly from your novel contributions, not a hidden trick.

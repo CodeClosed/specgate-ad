@@ -36,9 +36,9 @@ export const PHONE_CASE_STUDY_FIGURE: FigureMetadata = {
   shortLabel: 'Phone Case Study',
   tag: 'Real-World Case Study',
   laymanCaption:
-    'Tested on brand-new handheld photos of a glass screen protector (5 healthy photos with glare + 1 cracked screen, zero training). SpecGate-AD spots the crack ~12× stronger than a healthy screen across Clean, Glare, and Dark lighting, while PatchCore barely separates them (~1.6×).',
+    'Tested on brand-new handheld photos of a glass screen protector (5 healthy photos with glare + 1 cracked screen, zero training). Shown here are Clean and Harsh Glare (both ~12× stronger than a healthy screen vs. PatchCore ~1.6×); Dark lighting achieved 12.11× in the full metrics table.',
   researchCaption:
-    'Full uncropped 512×512 smartphone screen-guard evaluation (K=5, DINOv2 ViT-B/14, bezels & desk retained). Defect ÷ Clean LOO separation ratios: SpecGate-AD 11.82× (Clean), 11.87× (Glare), 12.11× (Dark) vs. PatchCore 1.55–1.59× and AnomalyDINO 11.60–11.95×.',
+    'Full uncropped 512×512 smartphone screen-guard plate (K=5, DINOv2 ViT-B/14, bezels & desk retained). Plate displays Clean (11.82×) and Harsh Glare (11.87×); Dark lighting reached 12.11× in outputs/phone_case_study_metrics.json (vs. PatchCore 1.55–1.59× and AnomalyDINO 11.60–11.95×).',
   src: '/figures/fig6_phone_case_study.png',
   widthPx: 4080,
   heightPx: 2160,

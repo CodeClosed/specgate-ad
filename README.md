@@ -107,25 +107,33 @@ Input Image (Test or K Normal Reference Images, K ∈ {1, 2, 5})
 MV2_project/
 ├── README.md
 ├── requirements.txt
-├── docs/                                         # Step-by-step study & defense guides (Steps 1–5)
-├── src/specgate_ad/                              # Modular pure-PyTorch package (upload to Kaggle once)
-│   ├── config.py                                 # SpecGateConfig + V0..V5 ablation presets
+├── docs/                                         # Step-by-step study, results & viva guides (Steps 1–7)
+├── src/specgate_ad/                              # Modular pure-PyTorch package (frozen v0.3 + opt-in v0.4)
+│   ├── config.py                                 # SpecGateConfig (v0.3 default) + .v04() + V0..V5 presets
 │   ├── spectral.py                               # Multi-Scale Retinex + 3-Level Haar DWT (GPU pure-PyTorch)
-│   ├── semantic.py                               # Frozen DINOv2 multi-layer patch extractor
-│   ├── refinement.py                             # Fast Guided Filter + Morphological Top-Hat / Open / Close
-│   ├── model.py                                  # SpecGateAD (Variance-Gated Few-Shot Memory Bank + inference)
+│   ├── semantic.py                               # Frozen DINOv2 multi-layer patch (+ optional [CLS]) extractor
+│   ├── refinement.py                             # Fast Guided Filter + Morph Top-Hat + adaptive coherence
+│   ├── model.py                                  # SpecGateAD (Variance-Gated bank + opt-in v0.4 guards & LOSO)
 │   ├── baselines.py                              # PaDiM, PatchCore, AnomalyDINO, NaiveWavelet-DINO
 │   ├── datasets.py                               # MVTec AD, VisA, MVTec AD 2 loaders + deterministic K-shot splits
 │   ├── corruptions.py                            # 10-condition Illumination & Noise stress-test suite
 │   ├── metrics.py                                # I-AUROC, P-AUROC, AUPRO@0.30, AUPRO@0.05, Boundary-F1
 │   └── visualization.py                          # 300 DPI paper-ready figures
-└── notebooks/                                    # Ready-to-upload Kaggle notebooks (run in order 01 -> 06)
+├── scripts/
+│   └── inspect_folder.py                         # Full PyTorch CLI inspector for any custom folder
+├── outputs/                                      # Verified v0.3 CSVs, 300 DPI figures & v04_experiments/
+├── report/                                       # 6-page IEEE PDF, LaTeX source, HTML & figures/
+├── presentation/                                 # 15-slide BCSE417P viva deck (.pptx)
+├── web/                                          # Live React 19 + TS playground (https://specgate-ad.vercel.app)
+└── notebooks/                                    # Kaggle & Colab Pro GPU notebooks
     ├── 01_data_and_stresstest_setup.ipynb
     ├── 02_baselines_benchmark.ipynb
     ├── 03_specgate_ad_core.ipynb
     ├── 04_ablation_and_sensitivity.ipynb
     ├── 05_visa_mvtecad2_and_robustness.ipynb
-    └── 06_paper_figures_and_visuals.ipynb
+    ├── 06_paper_figures_and_visuals.ipynb
+    ├── 07_colab_mvtecad2.ipynb                   # Colab Pro MVTec AD 2 selective-extract runner
+    └── 07_specgate_v04_benchmark.ipynb           # Colab Pro L4 v0.3 vs v0.4 head-to-head benchmark
 ```
 
 ## 3-Step Kaggle Quick Start

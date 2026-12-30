@@ -411,7 +411,7 @@ export const FIGURES_METADATA: readonly FigureMetadata[] = [
     "title": "Smart Volume Knobs: Smooth Metal vs. Busy Textures",
     "shortLabel": "Variance Gates",
     "tag": "Core Novelty",
-    "laymanCaption": "Without ever seeing a broken part, SpecGate-AD turns up the micro-scratch detector on smooth parts like metal nuts and pills, while automatically turning it down on chaotic surfaces like hazelnut shells.",
+    "laymanCaption": "Without ever seeing a broken part, SpecGate-AD turns up the micro-scratch detector on smooth parts like metal nuts and pills, while automatically turning it down on textured surfaces like woven carpet and grained leather.",
     "researchCaption": "Learned dimensionless NSR Variance-Gate weights g_{s,b} (K=5, seed 0) comparing smooth machined/coated objects against periodic and stochastic textures, highlighting strong HH1 weighting on smooth parts and LL3/L3 preservation on chaotic organic shells.",
     "src": "/figures/fig2_variance_gates.png",
     "widthPx": 3113,

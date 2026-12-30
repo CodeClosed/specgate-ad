@@ -219,4 +219,18 @@ $$A_{\text{boosted}} = A_{\text{guided}} \cdot \big(1 + (\beta \cdot c_{L1}) \cd
 
 ---
 
+## 2.9 Opt-In `v0.4` Test-Time Robustness Extensions (`SpecGateConfig.v04()`)
+
+To address real-world impulse spikes, extreme exposure drift, and heavy Gaussian grain without changing frozen `v0.3` defaults (all flags default to `False` in `SpecGateConfig()`), five opt-in upgrades are available via `SpecGateConfig.v04()`:
+
+1. **Selective `3×3` Rail-Impulse Guard (`use_test_time_denoise=True`):** Measures the fraction of extreme rail pixels (`≤ 0.03` or `≥ 0.97`) deviating by `> 0.07` from their `3×3` replicate-padded spatial median. Only when query rate exceeds `ref_impulse_rate + 0.003` are those isolated spike pixels replaced — leaving clean photos untouched (`sp_5pct` `AUPRO@0.05`: `57.53 → 78.32%`, **`+20.79 pts`** on Colab Pro L4).
+2. **Monotonic Gamma Tone Alignment (`use_tone_align=True`):** Applies a smooth clipped gamma curve (`γ ∈ [0.45, 2.2]`) to the semantic branch only when query median luminance drifts beyond `2 × max(ref_std, 0.04)` (`illum_dark` `AUPRO@0.05`: `77.18 → 78.84%`, **`+1.66 pts`**).
+3. **Test-Time `HH1`-MAD Gate Damping (`use_test_time_gate=True`):** Estimates query noise via `1.4826 × MAD(HH1)`. When `noiseRatio = q_mad / (ref_mad + 0.015) > 1.6`, damps `LH1`/`HL1`/`HH1` weights by `1 / noiseRatio^1.5` and re-normalizes (lifts `I-AUROC` `+0.19` to `+0.26` across `gauss_10/20/30`).
+4. **Anomaly-Edge Coherence Adaptive Refinement (`use_adaptive_refinement=True`):** Scales guided blend, Top-Hat boost, and `close→open` cleanup by Sobel edge coherence `sharp_conf = clamp((anom_edge/bg_edge - 0.65)/0.65, 0, 1)` to keep diffuse/translucent anomalies smooth.
+5. **Free `[CLS]` + `2×2` Quadrant Global Consistency (`use_global_logical=True`, `logical_weight=0.12`):** Reuses DINOv2's `[CLS]` token and `2×2` pooled patch quadrants from the existing forward pass (zero extra backbone compute) to nudge layout/logical anomaly scores.
+
+Verified head-to-head results are documented in Section 6.9 of [`06_experimental_results.md`](./06_experimental_results.md).
+
+---
+
 **Next:** Proceed to [`03_datasets_metrics_and_baselines.md`](./03_datasets_metrics_and_baselines.md) to understand the exact benchmarks, stress tests, baselines, and evaluation metrics.

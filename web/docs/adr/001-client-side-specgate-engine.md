@@ -31,3 +31,11 @@ The interactive web lab needs to run real SpecGate-AD v0.3 inspection live on us
 - Every engine module is pure and deterministic, so Vitest tests verify invariants (illumination invariance, unit-L1 gain, sub-band gating behavior, all 6 presets PASS/DEFECT separation, and latency) directly in Node without browser mocks.
 - User uploads never leave the browser.
 - Because the semantic descriptor is lighter than DINOv2 ViT-B/14, extreme geometric deformations outside the 6 factory archetypes can have lower semantic recall than the Tesla T4 pipeline, which is documented transparently in the UI and glossary.
+
+## Amendment (v0.4 Guards, Rigid 2D Auto-Align & Optional In-Browser DINOv2)
+
+Without changing initial load size or requiring a server, three client-side enhancements were added on top of the frozen `v0.3` defaults:
+
+1. **Optional lazy-loaded DINOv2 ViT-S/14 (`web/src/engine/dinov2Web.ts`)**: In *Upload Your Own* mode, users can explicitly toggle on real `Xenova/dinov2-small` (`q8` ONNX via `@huggingface/transformers`, WebGPU with WASM fallback) producing L2-normalized `16×16×384` patch grids entirely in-browser. Dynamic `import()` keeps the default bundle ultra-lean (~2.37 kB loader chunk; zero model download unless toggled).
+2. **Illumination-invariant 2D rigid Auto-Align (`web/src/engine/align.ts`)**: Estimates `±10%` translation and `±12°` rotation against the first reference photo with automatic border trimming so handheld captures lock cleanly before patch enrollment and scoring.
+3. **Browser `v0.4` noise & edge guards (`web/src/engine/detector.ts`)**: Mirrors the verified PyTorch `SpecGateConfig.v04()` test-time safeguards — selective `3×3` rail-impulse denoising across all pixels (including 1-px borders with replicate clamping), test-time `HH1`-MAD noise-aware Level-1 gate damping (`>1.6×` reference noise), and anomaly-edge coherence adaptive refinement. Un-guarded baselines continue to inspect the raw query for honest stress comparisons.

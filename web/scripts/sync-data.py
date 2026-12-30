@@ -119,7 +119,7 @@ FIGURE_SPECS = [
         "laymanCaption": (
             "Without ever seeing a broken part, SpecGate-AD turns up the "
             "micro-scratch detector on smooth parts like metal nuts and pills, "
-            "while automatically turning it down on chaotic surfaces like hazelnut shells."
+            "while automatically turning it down on textured surfaces like woven carpet and grained leather."
         ),
         "researchCaption": (
             "Learned dimensionless NSR Variance-Gate weights g_{s,b} (K=5, seed 0) "

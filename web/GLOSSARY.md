@@ -77,3 +77,23 @@ _Avoid_: Old version, weak mode
 **RGB Baseline**:
 A comparison detector that measures raw RGB patch dissimilarity against **Reference Photos** without Retinex, wavelets, or edge refinement.
 _Avoid_: Pixel diff, raw image score
+
+**Auto-Align**:
+Rigid 2D image registration (`±10%` shift, `±12°` rotation, plus border trimming) applied automatically against the first **Reference Photo** so slightly shifted handheld uploads align cleanly before inspection.
+_Avoid_: Image warp, perspective fix, cropping
+
+**Surface Focus**:
+The interactive outer-margin trim slider (`0–60%`) in *Upload Your Own* mode that crops away high-contrast borders, phone bezels, or tabletop backgrounds so patch scoring focuses strictly on the inspection surface.
+_Avoid_: Zoom filter, region mask
+
+**Cutoff Sensitivity**:
+The interactive threshold multiplier (`0.25×–2.00×`) that scales the calibrated `PASS`/`DEFECT` cutoff without recomputing anomaly maps, letting reviewers explore precision vs. recall tradeoffs live.
+_Avoid_: Confidence slider, model tuning
+
+**Real DINOv2 Mode (WebGPU/WASM)**:
+Optional lazy-loaded in-browser `Xenova/dinov2-small` (ViT-S/14 `q8` ONNX via `@huggingface/transformers`) available in *Upload Your Own* mode, replacing the lightweight 16-D color/Sobel stand-in with real `16×16×384` ViT patch tokens while keeping all photos strictly on-device.
+_Avoid_: Cloud AI, server inference
+
+**`v0.4` Impulse & Noise Guards**:
+Test-time safeguards active in the browser engine (and opt-in via `SpecGateConfig.v04()` in PyTorch): selective `3×3` rail-impulse denoising (triggering only when dead-pixel rate spikes), `HH1`-MAD noise-aware Level-1 gate damping, and anomaly-edge coherence adaptive refinement.
+_Avoid_: Blur preprocessing, denoising filter
