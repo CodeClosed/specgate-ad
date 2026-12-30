@@ -6,7 +6,7 @@ import {
   type RgbImage,
   type SamplePresetId,
 } from "../../engine";
-import { decodeImageFileToRgb, drawRgbImageToCanvas, rgbImageToDataUrl } from "./canvasUtils";
+import { decodeImageFilePreserveAspect, drawRgbImageToCanvas, rgbImageToDataUrl } from "./canvasUtils";
 
 export interface UploadedPhoto {
   id: string;
@@ -30,9 +30,14 @@ export interface SampleSelectorProps {
   onLoadDemoFromUpload: () => void;
   uploadCropPct: number;
   onUploadCropPctChange: (pct: number) => void;
+  uploadFraming: "crop" | "fit";
+  onUploadFramingChange: (mode: "crop" | "fit") => void;
   autoAlignUpload: boolean;
   onAutoAlignUploadChange: (enabled: boolean) => void;
   alignmentBadge: string | null;
+  backboneMode: "fast" | "dinov2";
+  onBackboneModeChange: (mode: "fast" | "dinov2") => void;
+  dinoStatus: string | null;
   showMath: boolean;
 }
 
@@ -106,9 +111,14 @@ export function SampleSelector({
   onLoadDemoFromUpload,
   uploadCropPct,
   onUploadCropPctChange,
+  uploadFraming,
+  onUploadFramingChange,
   autoAlignUpload,
   onAutoAlignUploadChange,
   alignmentBadge,
+  backboneMode,
+  onBackboneModeChange,
+  dinoStatus,
   showMath,
 }: SampleSelectorProps) {
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -137,7 +147,7 @@ export function SampleSelector({
     try {
       const decoded: UploadedPhoto[] = [];
       for (const file of list) {
-        const image = await decodeImageFileToRgb(file, 512);
+        const image = await decodeImageFilePreserveAspect(file, 512);
         decoded.push({
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           name: file.name,
@@ -159,7 +169,7 @@ export function SampleSelector({
     setUploadError(null);
     setDecoding(true);
     try {
-      const image = await decodeImageFileToRgb(file, 512);
+      const image = await decodeImageFilePreserveAspect(file, 512);
       onSetUploadedTest({
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         name: file.name,
@@ -382,8 +392,8 @@ export function SampleSelector({
                   <span className="pg-test-preview-name">{uploadedTest.name}</span>
                   <span className="pg-test-preview-sub">
                     {uploadCropPct > 0
-                      ? `Focused on inner ${100 - uploadCropPct}% · resampled to 256×256 px`
-                      : "Center-cropped cleanly to 512×512 px"}
+                      ? `Focused on inner ${100 - uploadCropPct}% · ${uploadFraming === "fit" ? "fit" : "crop"} 256×256 px`
+                      : `${uploadFraming === "fit" ? "Whole photo fit" : "Center-cropped"} · max ${uploadedTest.image.width}×${uploadedTest.image.height} px`}
                   </span>
                 </div>
                 <button
@@ -424,6 +434,24 @@ export function SampleSelector({
                   </span>
                 </div>
                 <div className="pg-focus-strip__actions">
+                  <div className="pg-segmented" role="group" aria-label="Rectangular photo framing">
+                    <button
+                      type="button"
+                      className={`pg-segmented__btn${uploadFraming === "crop" ? " pg-segmented__btn--active" : ""}`}
+                      aria-pressed={uploadFraming === "crop"}
+                      onClick={() => onUploadFramingChange("crop")}
+                    >
+                      Center Crop
+                    </button>
+                    <button
+                      type="button"
+                      className={`pg-segmented__btn${uploadFraming === "fit" ? " pg-segmented__btn--active" : ""}`}
+                      aria-pressed={uploadFraming === "fit"}
+                      onClick={() => onUploadFramingChange("fit")}
+                    >
+                      Fit Whole Photo
+                    </button>
+                  </div>
                   <label className="pg-align-toggle">
                     <input
                       type="checkbox"
@@ -463,6 +491,34 @@ export function SampleSelector({
                   <span>60% (Tight zoom)</span>
                 </span>
               </label>
+
+              <div className="pg-backbone-row">
+                <span className="pg-backbone-row__label">
+                  Vision Backbone:
+                  <small>Real DINOv2 downloads once (~23 MB q8 ONNX) &amp; runs locally via WebGPU/WASM.</small>
+                </span>
+                <div className="pg-backbone-row__controls">
+                  <div className="pg-segmented" role="group" aria-label="Semantic backbone">
+                    <button
+                      type="button"
+                      className={`pg-segmented__btn${backboneMode === "fast" ? " pg-segmented__btn--active" : ""}`}
+                      aria-pressed={backboneMode === "fast"}
+                      onClick={() => onBackboneModeChange("fast")}
+                    >
+                      Fast Local (0 MB)
+                    </button>
+                    <button
+                      type="button"
+                      className={`pg-segmented__btn${backboneMode === "dinov2" ? " pg-segmented__btn--active" : ""}`}
+                      aria-pressed={backboneMode === "dinov2"}
+                      onClick={() => onBackboneModeChange("dinov2")}
+                    >
+                      Real DINOv2 ViT-S/14
+                    </button>
+                  </div>
+                  {dinoStatus && <span className="pg-count-pill mono-num">{dinoStatus}</span>}
+                </div>
+              </div>
             </div>
           )}
 

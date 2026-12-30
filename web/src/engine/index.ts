@@ -24,6 +24,7 @@ export {
   cropCenterZoom,
   extractSpectralFeatures,
   fastGaussianBlur2D,
+  frameRgbImageToSquare,
   haarDwt2D,
   multiScaleRetinex,
   resizeRgbBilinear,

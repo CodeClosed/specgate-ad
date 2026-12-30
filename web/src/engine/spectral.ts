@@ -638,3 +638,125 @@ export function cropCenterZoom(
 
   return { width: targetW, height: targetH, data: out };
 }
+
+function medianNumber(values: number[]): number {
+  if (values.length === 0) return 128;
+  values.sort((a, b) => a - b);
+  const mid = values.length >> 1;
+  return values.length % 2 === 1
+    ? values[mid]
+    : Math.round(0.5 * (values[mid - 1] + values[mid]));
+}
+
+/**
+ * Frame any rectangular RgbImage into a square `targetSize x targetSize` image:
+ * - `"crop"` performs a square center-crop (maximizes pixel detail on centered objects).
+ * - `"fit"` preserves the entire image (zero edge-defect loss) and pads remaining margins
+ *   with the image's own median border RGB color (avoids harsh black-bar edge spikes).
+ */
+export function frameRgbImageToSquare(
+  img: RgbImage,
+  mode: "crop" | "fit",
+  targetSize = 512,
+): RgbImage {
+  const { width, height, data } = img;
+  if (mode === "crop") {
+    const side = Math.min(width, height);
+    const x0 = (width - side) * 0.5;
+    const y0 = (height - side) * 0.5;
+    const out = new Uint8ClampedArray(targetSize * targetSize * 4);
+    const scale = targetSize > 1 ? (side - 1) / (targetSize - 1) : 0;
+    const maxX = width - 1;
+    const maxY = height - 1;
+    for (let y = 0; y < targetSize; y++) {
+      const sy = Math.max(0, Math.min(maxY, y0 + y * scale));
+      const yLo = Math.floor(sy);
+      const yHi = Math.min(maxY, yLo + 1);
+      const fy = sy - yLo;
+      const invFy = 1 - fy;
+      for (let x = 0; x < targetSize; x++) {
+        const sx = Math.max(0, Math.min(maxX, x0 + x * scale));
+        const xLo = Math.floor(sx);
+        const xHi = Math.min(maxX, xLo + 1);
+        const fx = sx - xLo;
+        const invFx = 1 - fx;
+        const i00 = (yLo * width + xLo) * 4;
+        const i01 = (yLo * width + xHi) * 4;
+        const i10 = (yHi * width + xLo) * 4;
+        const i11 = (yHi * width + xHi) * 4;
+        const o = (y * targetSize + x) * 4;
+        out[o] = Math.round(data[i00] * invFy * invFx + data[i01] * invFy * fx + data[i10] * fy * invFx + data[i11] * fy * fx);
+        out[o + 1] = Math.round(data[i00 + 1] * invFy * invFx + data[i01 + 1] * invFy * fx + data[i10 + 1] * fy * invFx + data[i11 + 1] * fy * fx);
+        out[o + 2] = Math.round(data[i00 + 2] * invFy * invFx + data[i01 + 2] * invFy * fx + data[i10 + 2] * fy * invFx + data[i11 + 2] * fy * fx);
+        out[o + 3] = 255;
+      }
+    }
+    return { width: targetSize, height: targetSize, data: out };
+  }
+
+  // "fit" mode: compute median RGB along the 1-px perimeter for natural border padding
+  const rs: number[] = [];
+  const gs: number[] = [];
+  const bs: number[] = [];
+  for (let x = 0; x < width; x++) {
+    const t = x * 4;
+    const b = ((height - 1) * width + x) * 4;
+    rs.push(data[t], data[b]);
+    gs.push(data[t + 1], data[b + 1]);
+    bs.push(data[t + 2], data[b + 2]);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    const l = (y * width) * 4;
+    const r = (y * width + (width - 1)) * 4;
+    rs.push(data[l], data[r]);
+    gs.push(data[l + 1], data[r + 1]);
+    bs.push(data[l + 2], data[r + 2]);
+  }
+  const padR = medianNumber(rs);
+  const padG = medianNumber(gs);
+  const padB = medianNumber(bs);
+
+  const out = new Uint8ClampedArray(targetSize * targetSize * 4);
+  for (let i = 0; i < out.length; i += 4) {
+    out[i] = padR;
+    out[i + 1] = padG;
+    out[i + 2] = padB;
+    out[i + 3] = 255;
+  }
+
+  const ratio = Math.min(targetSize / width, targetSize / height);
+  const dstW = Math.max(1, Math.round(width * ratio));
+  const dstH = Math.max(1, Math.round(height * ratio));
+  const offX = Math.floor((targetSize - dstW) * 0.5);
+  const offY = Math.floor((targetSize - dstH) * 0.5);
+  const scaleX = dstW > 1 ? (width - 1) / (dstW - 1) : 0;
+  const scaleY = dstH > 1 ? (height - 1) / (dstH - 1) : 0;
+  const maxX = width - 1;
+  const maxY = height - 1;
+
+  for (let y = 0; y < dstH; y++) {
+    const sy = Math.max(0, Math.min(maxY, y * scaleY));
+    const yLo = Math.floor(sy);
+    const yHi = Math.min(maxY, yLo + 1);
+    const fy = sy - yLo;
+    const invFy = 1 - fy;
+    for (let x = 0; x < dstW; x++) {
+      const sx = Math.max(0, Math.min(maxX, x * scaleX));
+      const xLo = Math.floor(sx);
+      const xHi = Math.min(maxX, xLo + 1);
+      const fx = sx - xLo;
+      const invFx = 1 - fx;
+      const i00 = (yLo * width + xLo) * 4;
+      const i01 = (yLo * width + xHi) * 4;
+      const i10 = (yHi * width + xLo) * 4;
+      const i11 = (yHi * width + xHi) * 4;
+      const o = ((offY + y) * targetSize + (offX + x)) * 4;
+      out[o] = Math.round(data[i00] * invFy * invFx + data[i01] * invFy * fx + data[i10] * fy * invFx + data[i11] * fy * fx);
+      out[o + 1] = Math.round(data[i00 + 1] * invFy * invFx + data[i01 + 1] * invFy * fx + data[i10 + 1] * fy * invFx + data[i11 + 1] * fy * fx);
+      out[o + 2] = Math.round(data[i00 + 2] * invFy * invFx + data[i01 + 2] * invFy * fx + data[i10 + 2] * fy * invFx + data[i11 + 2] * fy * fx);
+      out[o + 3] = 255;
+    }
+  }
+
+  return { width: targetSize, height: targetSize, data: out };
+}

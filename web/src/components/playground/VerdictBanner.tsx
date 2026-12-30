@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2, Clock, Gauge, RotateCcw, ScanLine, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, Download, Gauge, RotateCcw, ScanLine, ShieldCheck } from "lucide-react";
 import type { InspectionResult } from "../../engine";
 
 export interface VerdictBannerProps {
@@ -9,6 +9,7 @@ export interface VerdictBannerProps {
   thresholdScale?: number;
   onThresholdScaleChange?: (scale: number) => void;
   showSensitivity?: boolean;
+  onDownloadReport?: () => void;
 }
 
 export function VerdictBanner({
@@ -19,6 +20,7 @@ export function VerdictBanner({
   thresholdScale = 1.0,
   onThresholdScaleChange,
   showSensitivity = false,
+  onDownloadReport,
 }: VerdictBannerProps) {
   const isDefect = result.verdict === "DEFECT";
   const scoreRatio = Math.min(1, result.imageScore / Math.max(0.5, result.threshold * 2.0));
@@ -47,6 +49,16 @@ export function VerdictBanner({
             <span className="pg-verdict__shot-tag mono-num">
               {shotCount === 1 ? "1-shot self-check" : `${shotCount} normal shots`}
             </span>
+            {onDownloadReport && (
+              <button
+                type="button"
+                className="pg-mini-btn pg-download-btn"
+                onClick={onDownloadReport}
+              >
+                <Download size={13} strokeWidth={2} aria-hidden="true" />
+                Download PNG
+              </button>
+            )}
           </div>
           <p className="pg-verdict__summary">{result.plainSummary}</p>
         </div>

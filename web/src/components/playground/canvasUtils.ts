@@ -1,4 +1,4 @@
-import type { RgbImage } from "../../engine";
+import type { InspectionResult, RgbImage } from "../../engine";
 
 export interface HeatmapRenderOptions {
   /** 'overlay' blends heat onto baseImage; 'heat' draws heat on light lab ground; 'gray' renders [0,1] scalar; 'cobalt' renders [0,1] micro-detail energy. */
@@ -272,4 +272,232 @@ export function rgbImageToDataUrl(img: RgbImage, thumbSize = 96): string {
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(srcCanvas, 0, 0, thumbSize, thumbSize);
   return dst.toDataURL("image/png");
+}
+
+/**
+ * Decode an uploaded image file preserving its full natural aspect ratio
+ * (resized so max(width, height) <= maxSide). Lets the UI switch freely between
+ * "Center Crop" and "Fit Whole Photo" without re-decoding files.
+ */
+export async function decodeImageFilePreserveAspect(
+  file: File,
+  maxSide = 512,
+): Promise<RgbImage> {
+  if (!file.type.startsWith("image/")) {
+    throw new Error(`"${file.name}" is not a supported image file (use PNG, JPG, or WebP).`);
+  }
+  if (file.size > 20 * 1024 * 1024) {
+    throw new Error(`"${file.name}" is larger than 20 MB. Please choose a smaller photo.`);
+  }
+
+  let source: CanvasImageSource;
+  let srcW: number;
+  let srcH: number;
+  let cleanup: () => void = () => {};
+
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+      source = bitmap;
+      srcW = bitmap.width;
+      srcH = bitmap.height;
+      cleanup = () => bitmap.close();
+    } catch {
+      const fallback = await loadViaHtmlImage(file);
+      source = fallback.img;
+      srcW = fallback.img.naturalWidth;
+      srcH = fallback.img.naturalHeight;
+      cleanup = fallback.cleanup;
+    }
+  } else {
+    const fallback = await loadViaHtmlImage(file);
+    source = fallback.img;
+    srcW = fallback.img.naturalWidth;
+    srcH = fallback.img.naturalHeight;
+    cleanup = fallback.cleanup;
+  }
+
+  try {
+    if (srcW <= 0 || srcH <= 0) {
+      throw new Error(`"${file.name}" decoded with empty dimensions.`);
+    }
+    const scale = Math.min(1, maxSide / Math.max(srcW, srcH));
+    const dstW = Math.max(16, Math.round(srcW * scale));
+    const dstH = Math.max(16, Math.round(srcH * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = dstW;
+    canvas.height = dstH;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) throw new Error("Could not initialize browser canvas to decode image.");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(source, 0, 0, srcW, srcH, 0, 0, dstW, dstH);
+    const data = new Uint8ClampedArray(ctx.getImageData(0, 0, dstW, dstH).data);
+    return { width: dstW, height: dstH, data };
+  } finally {
+    cleanup();
+  }
+}
+
+/**
+ * Render and trigger download of a crisp 1240x660 light Editorial Precision Lab
+ * inspection report PNG (Input | Heatmap Overlay | Verdict, metrics & Smart Gates).
+ */
+export function exportInspectionReportPng(
+  queryImage: RgbImage,
+  result: InspectionResult,
+  shotCount: number,
+  backboneLabel: string,
+  overlayOpacity = 0.72,
+): void {
+  const W = 1240;
+  const H = 660;
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext("2d");
+  if (!ctx) return;
+
+  // Background
+  ctx.fillStyle = "#F8F7F4";
+  ctx.fillRect(0, 0, W, H);
+
+  // Header strip
+  ctx.fillStyle = "#111827";
+  ctx.fillRect(0, 0, W, 74);
+  ctx.fillStyle = "#1D4ED8";
+  ctx.fillRect(0, 74, W, 4);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = "bold 24px system-ui, -apple-system, Segoe UI, sans-serif";
+  ctx.fillText("SpecGate-AD v0.3 — Inspection Report", 36, 46);
+  ctx.fillStyle = "#93C5FD";
+  ctx.font = "600 14px ui-monospace, SFMono-Regular, Consolas, monospace";
+  ctx.textAlign = "right";
+  ctx.fillText("specgate-ad.vercel.app", W - 36, 44);
+  ctx.textAlign = "left";
+
+  const drawPanelCard = (x: number, y: number, w: number, h: number) => {
+    ctx.fillStyle = "#FFFFFF";
+    ctx.strokeStyle = "#E2DFD7";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 12);
+    ctx.fill();
+    ctx.stroke();
+  };
+
+  // Left: Input Query
+  const panelY = 108;
+  const imgSize = 340;
+  drawPanelCard(36, panelY, 372, 420);
+  ctx.fillStyle = "#111827";
+  ctx.font = "bold 15px system-ui, Segoe UI, sans-serif";
+  ctx.fillText("Input Query", 52, panelY + 32);
+  const srcCv = document.createElement("canvas");
+  drawRgbImageToCanvas(queryImage, srcCv);
+  ctx.drawImage(srcCv, 52, panelY + 48, imgSize, imgSize);
+  ctx.fillStyle = "#64748B";
+  ctx.font = "500 12px system-ui, Segoe UI, sans-serif";
+  ctx.fillText(`${shotCount} normal reference${shotCount === 1 ? "" : "s"} · ${backboneLabel}`, 52, panelY + 406);
+
+  // Middle: Heatmap Overlay
+  drawPanelCard(428, panelY, 372, 420);
+  ctx.fillStyle = "#111827";
+  ctx.font = "bold 15px system-ui, Segoe UI, sans-serif";
+  ctx.fillText("SpecGate-AD Heatmap Overlay", 444, panelY + 32);
+  const ovCv = document.createElement("canvas");
+  drawMapToCanvas(result.maps.final, result.workSize, result.workSize, ovCv, {
+    mode: "overlay",
+    baseImage: queryImage,
+    threshold: result.threshold,
+    opacity: overlayOpacity,
+  });
+  ctx.drawImage(ovCv, 444, panelY + 48, imgSize, imgSize);
+  ctx.fillStyle = "#64748B";
+  ctx.font = "500 12px system-ui, Segoe UI, sans-serif";
+  ctx.fillText(`Guided + Morph Top-Hat · Cutoff ${result.threshold.toFixed(2)}`, 444, panelY + 406);
+
+  // Right: Verdict & Metrics
+  const isDefect = result.verdict === "DEFECT";
+  drawPanelCard(820, panelY, 384, 420);
+  ctx.fillStyle = isDefect ? "#FEF2F2" : "#ECFDF5";
+  ctx.strokeStyle = isDefect ? "#FECACA" : "#A7F3D0";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(840, panelY + 20, 344, 86, 10);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = isDefect ? "#B91C1C" : "#047857";
+  ctx.font = "bold 26px system-ui, Segoe UI, sans-serif";
+  ctx.fillText(isDefect ? "DEFECT DETECTED" : "PASS — NORMAL", 860, panelY + 60);
+  ctx.fillStyle = "#334155";
+  ctx.font = "500 13px system-ui, Segoe UI, sans-serif";
+  ctx.fillText(
+    `Confidence ${result.confidencePct.toFixed(1)}% · Area ${result.defectAreaPct.toFixed(1)}%`,
+    860,
+    panelY + 86,
+  );
+
+  const metrics: readonly [string, string][] = [
+    ["Image Score", result.imageScore.toFixed(2)],
+    ["Cutoff Threshold", result.threshold.toFixed(2)],
+    ["Inference Time", `${result.elapsedMs.toFixed(1)} ms`],
+    ["Raw RGB Baseline", result.baselineScores.rgbBaseline.toFixed(2)],
+  ];
+  metrics.forEach(([lbl, val], i) => {
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    const mx = 840 + col * 176;
+    const my = panelY + 124 + row * 72;
+    ctx.fillStyle = "#F8F7F4";
+    ctx.strokeStyle = "#E2DFD7";
+    ctx.beginPath();
+    ctx.roundRect(mx, my, 168, 60, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#64748B";
+    ctx.font = "600 11px system-ui, Segoe UI, sans-serif";
+    ctx.fillText(lbl, mx + 12, my + 22);
+    ctx.fillStyle = "#111827";
+    ctx.font = "bold 20px ui-monospace, SFMono-Regular, Consolas, monospace";
+    ctx.fillText(val, mx + 12, my + 48);
+  });
+
+  // Smart Gate level shares
+  ctx.fillStyle = "#111827";
+  ctx.font = "bold 13px system-ui, Segoe UI, sans-serif";
+  ctx.fillText("Smart Volume Knobs (NSR Gate Shares)", 840, panelY + 294);
+  const gates: readonly [string, number, string][] = [
+    ["Level 1 (Fine detail)", result.l1Share, "#1D4ED8"],
+    ["Level 2 (Mid texture)", result.l2Share, "#0284C7"],
+    ["Level 3 (Coarse structure)", result.l3Share, "#475569"],
+  ];
+  gates.forEach(([lbl, share, color], i) => {
+    const gy = panelY + 312 + i * 32;
+    ctx.fillStyle = "#475569";
+    ctx.font = "500 12px system-ui, Segoe UI, sans-serif";
+    ctx.fillText(lbl, 840, gy + 12);
+    ctx.fillStyle = "#E2E8F0";
+    ctx.fillRect(1002, gy + 2, 132, 12);
+    ctx.fillStyle = color;
+    ctx.fillRect(1002, gy + 2, Math.max(2, Math.round(share * 132)), 12);
+    ctx.fillStyle = "#111827";
+    ctx.font = "bold 12px ui-monospace, SFMono-Regular, Consolas, monospace";
+    ctx.textAlign = "right";
+    ctx.fillText(`${Math.round(share * 100)}%`, 1182, gy + 12);
+    ctx.textAlign = "left";
+  });
+
+  // Footer
+  ctx.fillStyle = "#64748B";
+  ctx.font = "500 13px system-ui, Segoe UI, sans-serif";
+  const ts = new Date().toISOString().replace("T", " ").slice(0, 19) + " UTC";
+  ctx.fillText(`Generated locally in-browser (zero image upload) · ${ts}`, 36, 580);
+  ctx.fillText("Summary: " + result.plainSummary.slice(0, 118), 36, 610);
+
+  const link = document.createElement("a");
+  link.download = `specgate-ad-${result.verdict.toLowerCase()}-${Date.now()}.png`;
+  link.href = c.toDataURL("image/png");
+  link.click();
 }

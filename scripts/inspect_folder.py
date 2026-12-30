@@ -60,18 +60,18 @@ def save_overlay(img_hwc: np.ndarray, amap: np.ndarray, threshold: float, score:
     rgba = plt.cm.turbo(norm)
     rgba[..., 3] = np.clip(norm, 0.0, 1.0) * 0.68
 
-    fig, axes = plt.subplots(1, 2, figsize=(8.8, 4.4), facecolor="#ffffff")
+    fig, axes = plt.subplots(1, 2, figsize=(8.8, 4.8), facecolor="#ffffff")
     axes[0].imshow(img_hwc)
-    axes[0].set_title(out_path.stem, fontsize=10, fontweight="bold")
+    axes[0].set_title(out_path.stem, fontsize=10.5, fontweight="bold", pad=8)
     axes[0].axis("off")
 
     axes[1].imshow(img_hwc)
     axes[1].imshow(rgba)
     col = "#dc2626" if verdict == "DEFECT" else "#059669"
-    axes[1].set_title(f"{verdict}  |  Score {score:.2f} / Thr {threshold:.2f}", fontsize=10, fontweight="bold", color=col)
+    axes[1].set_title(f"{verdict}  |  Score {score:.2f} / Thr {threshold:.2f}", fontsize=10.5, fontweight="bold", color=col, pad=8)
     axes[1].axis("off")
 
-    plt.tight_layout(pad=0.6)
+    plt.tight_layout(rect=[0.0, 0.0, 1.0, 0.96], pad=0.9)
     fig.savefig(out_path, dpi=180, facecolor="#ffffff")
     plt.close(fig)
 

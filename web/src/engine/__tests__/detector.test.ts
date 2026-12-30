@@ -200,4 +200,28 @@ describe("SpecGate-AD v0.3 browser detector", () => {
     const cleanTest = generateFactorySample("pill", { variant: "normal", seed: 5 });
     expect(inspectImage(noisyBank, cleanTest).verdict).toBe("PASS");
   });
+
+  it("supports external 384-D semantic patch embeddings (e.g. DINOv2 ViT-S/14) cleanly", () => {
+    const normals = [0, 1, 2].map((seed) =>
+      generateFactorySample("metal_nut", { variant: "normal", seed }),
+    );
+    const dim = 384;
+    const patches = 16 * 16;
+    const makeVec = (hotIdx = -1): Float32Array => {
+      const out = new Float32Array(patches * dim);
+      for (let p = 0; p < patches; p++) {
+        out[p * dim + (p === hotIdx ? 1 : 0)] = 1;
+      }
+      return out;
+    };
+    const bank = enrollSupport(normals, DEFAULT_ENGINE_CONFIG, [makeVec(), makeVec(), makeVec()]);
+    expect(bank.semDim).toBe(384);
+
+    const testImg = generateFactorySample("metal_nut", { variant: "normal", seed: 4 });
+    const cleanRes = inspectImage(bank, testImg, undefined, makeVec());
+    const anomRes = inspectImage(bank, testImg, undefined, makeVec(120));
+    expect(anomRes.maps.semantic.length).toBe(128 * 128);
+    expect(anomRes.imageScore).toBeGreaterThan(cleanRes.imageScore);
+    expect(cleanRes.verdict).toBe("PASS");
+  });
 });

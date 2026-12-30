@@ -487,6 +487,43 @@
   margin: 0;
 }
 
+.pg-backbone-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem 1rem;
+  margin-top: 0.25rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border);
+}
+
+.pg-backbone-row__label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.pg-backbone-row__label small {
+  font-weight: 500;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.pg-backbone-row__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pg-download-btn {
+  margin-left: auto;
+}
+
 .pg-focus-strip__copy {
   display: flex;
   flex-direction: column;

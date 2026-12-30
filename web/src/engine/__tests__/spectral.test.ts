@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   cropCenterZoom,
   extractSpectralFeatures,
+  frameRgbImageToSquare,
   haarDwt2D,
   multiScaleRetinex,
   resizeToGray,
@@ -199,5 +200,33 @@ describe("spectral stream (unit-L1 Haar DWT & MSR)", () => {
     const mid = (32 * 64 + 32) * 4;
     expect(zoomed.data[mid]).toBeGreaterThan(200);
     expect(zoomed.data[mid + 1]).toBeLessThan(40);
+  });
+
+  it("preserves far-edge markers on rectangular strips in fit mode that center-crop clips off", () => {
+    const wide = makeSolidImage(200, 80, 180, 180, 180);
+    // Bright red marker near far-left edge (x=8..20)
+    for (let y = 25; y < 55; y++) {
+      for (let x = 8; x < 20; x++) {
+        const o = (y * 200 + x) * 4;
+        wide.data[o] = 240;
+        wide.data[o + 1] = 20;
+        wide.data[o + 2] = 20;
+      }
+    }
+
+    const cropped = frameRgbImageToSquare(wide, "crop", 128);
+    const fitted = frameRgbImageToSquare(wide, "fit", 128);
+
+    const hasRed = (img: RgbImage): boolean => {
+      for (let i = 0; i < img.data.length; i += 4) {
+        if (img.data[i] > 200 && img.data[i + 1] < 80) return true;
+      }
+      return false;
+    };
+
+    expect(hasRed(cropped)).toBe(false);
+    expect(hasRed(fitted)).toBe(true);
+    // Top padded margin should match neutral gray border median (~180), not black (0)
+    expect(fitted.data[0]).toBeGreaterThan(150);
   });
 });

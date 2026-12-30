@@ -867,10 +867,13 @@ function calibrateThresholdFromScores(scores: readonly number[], kShots: number)
   return Math.max(0.55, robust * 1.18 + 0.2);
 }
 
-/** Enroll 1..K normal Reference Photos and calibrate Self-Check Baseline + Smart Volume Knobs. */
+/** Enroll 1..K normal Reference Photos and calibrate Self-Check Baseline + Smart Volume Knobs.
+ * Optionally accepts pre-computed L2-normalized semantic grids (e.g. 16x16x384 DINOv2 ViT-S/14).
+ */
 export function enrollSupport(
   normals: readonly RgbImage[],
   config?: Partial<EngineConfig>,
+  externalSemGrids?: readonly Float32Array[],
 ): SupportBank {
   if (normals.length === 0) {
     throw new Error("enrollSupport requires at least one normal reference image.");
@@ -881,6 +884,10 @@ export function enrollSupport(
   const patchCount = gridSize * gridSize;
   const kShots = normals.length;
   const totalBankCount = kShots * patchCount;
+  const useExternalSem = Boolean(externalSemGrids && externalSemGrids.length === kShots);
+  const semDim = useExternalSem
+    ? Math.floor(externalSemGrids![0].length / patchCount)
+    : SEM_DIM;
 
   const semShots: Float32Array[] = [];
   const rgbShots: Float32Array[] = [];
@@ -910,7 +917,11 @@ export function enrollSupport(
         })
       : specMain;
 
-    semShots.push(extractSemanticGrid(specMain.r, specMain.g, specMain.b, specMain.gray, workSize, gridSize));
+    semShots.push(
+      useExternalSem
+        ? externalSemGrids![i]
+        : extractSemanticGrid(specMain.r, specMain.g, specMain.b, specMain.gray, workSize, gridSize),
+    );
     rgbShots.push(extractRgbGrid(specMain.r, specMain.g, specMain.b, workSize, gridSize));
     for (const name of SUBBAND_NAMES) {
       specShotsByBand[name].push(specMain.subbandGrids[name]);
@@ -919,7 +930,7 @@ export function enrollSupport(
   }
 
   const semBank = concatFloatArrays(semShots);
-  const semStats = internalSelfMatch(semShots, patchCount, SEM_DIM, "cosine", cfg.knnK, gridSize);
+  const semStats = internalSelfMatch(semShots, patchCount, semDim, "cosine", cfg.knnK, gridSize);
 
   const rgbBank = concatFloatArrays(rgbShots);
   const rgbStats = internalSelfMatch(rgbShots, patchCount, RGB_DIM, "l2", cfg.knnK, gridSize);
@@ -975,7 +986,7 @@ export function enrollSupport(
     const otherRgb = kShots === 1 ? rgbBank : concatFloatArrays(rgbShots.filter((_, j) => j !== i));
     const otherCount = kShots === 1 ? patchCount : (kShots - 1) * patchCount;
 
-    const dSem = knnCosineDistances(semShots[i], patchCount, otherSem, otherCount, SEM_DIM, cfg.knnK, exclude);
+    const dSem = knnCosineDistances(semShots[i], patchCount, otherSem, otherCount, semDim, cfg.knnK, exclude);
     const zSem = new Float32Array(patchCount);
     const semDenom = Math.max(semStats.sigma, cfg.zscoreSigmaFloor);
     for (let p = 0; p < patchCount; p++) zSem[p] = Math.max(0, (dSem[p] - semStats.mu) / semDenom);
@@ -1066,7 +1077,7 @@ export function enrollSupport(
     shotCount: kShots,
     workSize,
     gridSize,
-    semDim: SEM_DIM,
+    semDim,
     semBank,
     semStats,
     specBanks,
@@ -1135,11 +1146,14 @@ function computeLevelShares(weights: Record<SubbandName, number>): {
   };
 }
 
-/** Inspect a single query image against an enrolled SupportBank (pure, deterministic). */
+/** Inspect a single query image against an enrolled SupportBank (pure, deterministic).
+ * Optionally accepts a pre-computed L2-normalized semantic grid matching `bank.semDim`.
+ */
 export function inspectImage(
   bank: SupportBank,
   query: RgbImage,
   configOverride?: Partial<EngineConfig>,
+  externalSemGrid?: Float32Array,
 ): InspectionResult {
   const t0 = nowMs();
   const cfg = configOverride ? { ...bank.config, ...configOverride } : bank.config;
@@ -1165,8 +1179,20 @@ export function inspectImage(
       })
     : specMain;
 
-  const semGrid = extractSemanticGrid(specMain.r, specMain.g, specMain.b, specMain.gray, workSize, gridSize);
-  const dSem = knnCosineDistances(semGrid, patchCount, bank.semBank, totalBankCount, SEM_DIM, cfg.knnK);
+  const useExternal = Boolean(
+    externalSemGrid && externalSemGrid.length === patchCount * bank.semDim,
+  );
+  const semGrid = useExternal
+    ? externalSemGrid!
+    : extractSemanticGrid(specMain.r, specMain.g, specMain.b, specMain.gray, workSize, gridSize);
+  const dSem = knnCosineDistances(
+    semGrid,
+    patchCount,
+    bank.semBank,
+    totalBankCount,
+    useExternal ? bank.semDim : SEM_DIM,
+    cfg.knnK,
+  );
   const zSemGrid = new Float32Array(patchCount);
   const semDenom = Math.max(bank.semStats.sigma, cfg.zscoreSigmaFloor);
   for (let i = 0; i < patchCount; i++) {
