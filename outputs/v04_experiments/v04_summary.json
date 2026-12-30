@@ -1,0 +1,189 @@
+{
+  "elapsed_sec": 1132.0,
+  "mvtecad2_means": [
+    {
+      "K": 1,
+      "Method": "SpecGate_v03",
+      "I-AUROC": 72.62,
+      "P-AUROC": 87.18,
+      "AUPRO@0.30": 61.08,
+      "AUPRO@0.05": 34.1,
+      "Boundary-F1": 13.3
+    },
+    {
+      "K": 1,
+      "Method": "SpecGate_v04",
+      "I-AUROC": 72.87,
+      "P-AUROC": 87.19,
+      "AUPRO@0.30": 61.25,
+      "AUPRO@0.05": 34.02,
+      "Boundary-F1": 13.3
+    },
+    {
+      "K": 5,
+      "Method": "SpecGate_v03",
+      "I-AUROC": 73.97,
+      "P-AUROC": 89.21,
+      "AUPRO@0.30": 66.87,
+      "AUPRO@0.05": 41.15,
+      "Boundary-F1": 15.07
+    },
+    {
+      "K": 5,
+      "Method": "SpecGate_v04",
+      "I-AUROC": 73.79,
+      "P-AUROC": 89.16,
+      "AUPRO@0.30": 66.85,
+      "AUPRO@0.05": 41.14,
+      "Boundary-F1": 15.0
+    }
+  ],
+  "vial_fruit_jelly": [
+    {
+      "K": 1,
+      "Method": "SpecGate_v03",
+      "AUPRO@0.05": 50.72,
+      "Boundary-F1": 16.03
+    },
+    {
+      "K": 1,
+      "Method": "SpecGate_v04",
+      "AUPRO@0.05": 50.7,
+      "Boundary-F1": 16.05
+    },
+    {
+      "K": 5,
+      "Method": "SpecGate_v03",
+      "AUPRO@0.05": 58.42,
+      "Boundary-F1": 16.69
+    },
+    {
+      "K": 5,
+      "Method": "SpecGate_v04",
+      "AUPRO@0.05": 58.45,
+      "Boundary-F1": 16.63
+    }
+  ],
+  "mvtec_k5_means": [
+    {
+      "Method": "SpecGate_v03",
+      "I-AUROC": 94.56,
+      "P-AUROC": 97.5,
+      "AUPRO@0.30": 93.83,
+      "AUPRO@0.05": 76.14,
+      "Boundary-F1": 23.73
+    },
+    {
+      "Method": "SpecGate_v04",
+      "I-AUROC": 94.58,
+      "P-AUROC": 97.49,
+      "AUPRO@0.30": 93.8,
+      "AUPRO@0.05": 76.04,
+      "Boundary-F1": 23.65
+    }
+  ],
+  "stress_aupro05": [
+    {
+      "Condition": "clean",
+      "SpecGate_v03": 79.1,
+      "SpecGate_v04": 79.0
+    },
+    {
+      "Condition": "gauss_10",
+      "SpecGate_v03": 76.66,
+      "SpecGate_v04": 76.81
+    },
+    {
+      "Condition": "gauss_20",
+      "SpecGate_v03": 73.69,
+      "SpecGate_v04": 73.3
+    },
+    {
+      "Condition": "gauss_30",
+      "SpecGate_v03": 69.43,
+      "SpecGate_v04": 67.74
+    },
+    {
+      "Condition": "illum_dark",
+      "SpecGate_v03": 77.18,
+      "SpecGate_v04": 78.84
+    },
+    {
+      "Condition": "illum_glare",
+      "SpecGate_v03": 72.69,
+      "SpecGate_v04": 73.0
+    },
+    {
+      "Condition": "illum_gradient",
+      "SpecGate_v03": 77.84,
+      "SpecGate_v04": 77.94
+    },
+    {
+      "Condition": "sp_1pct",
+      "SpecGate_v03": 67.13,
+      "SpecGate_v04": 78.88
+    },
+    {
+      "Condition": "sp_3pct",
+      "SpecGate_v03": 62.14,
+      "SpecGate_v04": 78.68
+    },
+    {
+      "Condition": "sp_5pct",
+      "SpecGate_v03": 57.53,
+      "SpecGate_v04": 78.32
+    }
+  ],
+  "stress_iauroc": [
+    {
+      "Condition": "clean",
+      "SpecGate_v03": 97.84,
+      "SpecGate_v04": 97.86
+    },
+    {
+      "Condition": "gauss_10",
+      "SpecGate_v03": 96.91,
+      "SpecGate_v04": 97.1
+    },
+    {
+      "Condition": "gauss_20",
+      "SpecGate_v03": 96.69,
+      "SpecGate_v04": 96.92
+    },
+    {
+      "Condition": "gauss_30",
+      "SpecGate_v03": 95.86,
+      "SpecGate_v04": 96.12
+    },
+    {
+      "Condition": "illum_dark",
+      "SpecGate_v03": 96.84,
+      "SpecGate_v04": 97.82
+    },
+    {
+      "Condition": "illum_glare",
+      "SpecGate_v03": 94.55,
+      "SpecGate_v04": 95.04
+    },
+    {
+      "Condition": "illum_gradient",
+      "SpecGate_v03": 97.62,
+      "SpecGate_v04": 97.73
+    },
+    {
+      "Condition": "sp_1pct",
+      "SpecGate_v03": 94.52,
+      "SpecGate_v04": 97.81
+    },
+    {
+      "Condition": "sp_3pct",
+      "SpecGate_v03": 93.13,
+      "SpecGate_v04": 97.8
+    },
+    {
+      "Condition": "sp_5pct",
+      "SpecGate_v03": 91.13,
+      "SpecGate_v04": 97.53
+    }
+  ]
+}
