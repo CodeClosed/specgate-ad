@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ABLATION_PRESETS,
   DEFAULT_ENGINE_CONFIG,
+  alignToReference,
   applyBrushStrokes,
   applyCorruption,
   cropCenterZoom,
@@ -85,6 +86,7 @@ export function Playground({ showMath }: { showMath: boolean }) {
   const [uploadedNormals, setUploadedNormals] = useState<UploadedPhoto[]>([]);
   const [uploadedTest, setUploadedTest] = useState<UploadedPhoto | null>(null);
   const [uploadCropPct, setUploadCropPct] = useState<number>(0);
+  const [autoAlignUpload, setAutoAlignUpload] = useState<boolean>(true);
 
   const [brushKind, setBrushKind] = useState<DefectBrushKind>("scratch");
   const [brushRadius, setBrushRadius] = useState<number>(4);
@@ -102,12 +104,36 @@ export function Playground({ showMath }: { showMath: boolean }) {
   const settledConfig = useRafValue(config);
   const settledUploadCropPct = useRafValue(uploadCropPct);
 
+  // Optional illumination-invariant 2D translation alignment against first reference photo
+  const alignedNormals = useMemo(() => {
+    if (mode !== "upload" || uploadedNormals.length === 0) return [];
+    const anchor = uploadedNormals[0].image;
+    return uploadedNormals.map((p, idx) =>
+      idx === 0 || !autoAlignUpload ? p.image : alignToReference(anchor, p.image).image,
+    );
+  }, [mode, uploadedNormals, autoAlignUpload]);
+
+  const alignedTestResult = useMemo(() => {
+    if (mode !== "upload" || !uploadedTest) return null;
+    if (!autoAlignUpload || uploadedNormals.length === 0) {
+      return { image: uploadedTest.image, dx: 0, dy: 0, applied: false, confidence: 0 };
+    }
+    return alignToReference(uploadedNormals[0].image, uploadedTest.image);
+  }, [mode, uploadedTest, uploadedNormals, autoAlignUpload]);
+
+  const alignmentBadge = useMemo(() => {
+    if (mode !== "upload" || !autoAlignUpload || !alignedTestResult) return null;
+    if (!alignedTestResult.applied) return "In sync";
+    const fmt = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+    return `Aligned (${fmt(alignedTestResult.dx)}, ${fmt(alignedTestResult.dy)} px)`;
+  }, [mode, autoAlignUpload, alignedTestResult]);
+
   // 1) Memoized normal support bank enrollment
   const supportBank = useMemo(() => {
     if (mode === "upload") {
-      if (uploadedNormals.length === 0) return null;
+      if (alignedNormals.length === 0) return null;
       return enrollSupport(
-        uploadedNormals.map((p) => cropCenterZoom(p.image, settledUploadCropPct, 256)),
+        alignedNormals.map((img) => cropCenterZoom(img, settledUploadCropPct, 256)),
         settledConfig,
       );
     }
@@ -115,15 +141,17 @@ export function Playground({ showMath }: { showMath: boolean }) {
       generateFactorySample(presetId, { variant: "normal", seed, size: 256 }),
     );
     return enrollSupport(normals, settledConfig);
-  }, [mode, presetId, shotCount, uploadedNormals, settledUploadCropPct, settledConfig]);
+  }, [mode, presetId, shotCount, alignedNormals, settledUploadCropPct, settledConfig]);
 
   // 2) Base test image (unpainted, uncorrupted)
   const baseTestImage = useMemo(() => {
     if (mode === "upload") {
-      return uploadedTest ? cropCenterZoom(uploadedTest.image, settledUploadCropPct, 256) : null;
+      return alignedTestResult
+        ? cropCenterZoom(alignedTestResult.image, settledUploadCropPct, 256)
+        : null;
     }
     return generateFactorySample(presetId, { variant, seed: TEST_SEED, size: 256 });
-  }, [mode, presetId, variant, uploadedTest, settledUploadCropPct]);
+  }, [mode, presetId, variant, alignedTestResult, settledUploadCropPct]);
 
   // Fallback blank 256x256 placeholder only when upload mode has no test photo yet
   const fallbackCanvasImage = useMemo(() => {
@@ -194,6 +222,7 @@ export function Playground({ showMath }: { showMath: boolean }) {
     setConfig({ ...DEFAULT_ENGINE_CONFIG });
     setShotCount(3);
     setUploadCropPct(0);
+    setAutoAlignUpload(true);
   }, []);
 
   const handleAddNormals = useCallback((photos: UploadedPhoto[]) => {
@@ -251,6 +280,9 @@ export function Playground({ showMath }: { showMath: boolean }) {
         onLoadDemoFromUpload={handleLoadDemoFromUpload}
         uploadCropPct={uploadCropPct}
         onUploadCropPctChange={setUploadCropPct}
+        autoAlignUpload={autoAlignUpload}
+        onAutoAlignUploadChange={setAutoAlignUpload}
+        alignmentBadge={alignmentBadge}
         showMath={showMath}
       />
 

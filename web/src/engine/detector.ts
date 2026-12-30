@@ -848,6 +848,25 @@ function computeZeroWeights(): Record<SubbandName, number> {
   return w;
 }
 
+/** Outlier-resistant LOSO cutoff calibration shared across SpecGate-AD and both baselines. */
+function calibrateThresholdFromScores(scores: readonly number[], kShots: number): number {
+  if (scores.length === 0) return 1.85;
+  const s = [...scores].sort((a, b) => a - b);
+  if (kShots <= 1 || s.length === 1) {
+    return Math.max(1.85, s[0] * 1.15 + 0.35);
+  }
+  if (kShots === 2 || s.length === 2) {
+    return Math.max(1.2, s[s.length - 1] * 1.18 + 0.25);
+  }
+  if (kShots === 3 || s.length === 3) {
+    const robust = 0.5 * (s[1] + s[2]);
+    return Math.max(0.75, robust * 1.18 + 0.22);
+  }
+  // K >= 4: drop the single noisiest outlier reference shot
+  const robust = s[s.length - 2];
+  return Math.max(0.55, robust * 1.18 + 0.2);
+}
+
 /** Enroll 1..K normal Reference Photos and calibrate Self-Check Baseline + Smart Volume Knobs. */
 export function enrollSupport(
   normals: readonly RgbImage[],
@@ -937,9 +956,9 @@ export function enrollSupport(
 
   // Calibrate decoupled imageScore threshold directly from internal normal self-check residuals
   const uniformWeights = computeUniformWeights();
-  let maxNormalScore = 0;
-  let maxNaiveScore = 0;
-  let maxRgbScore = 0;
+  const normalScores: number[] = [];
+  const naiveScores: number[] = [];
+  const rgbScores: number[] = [];
 
   // Use robust 95th percentile for K=1 non-local self-match so a unique landmark
   // (e.g., an IC pin-1 dot or isolated PCB pad) does not distort normal threshold calibration.
@@ -991,7 +1010,7 @@ export function enrollSupport(
 
     const coarseUp = bilinearResample2D(coarse, gridSize, gridSize, workSize, workSize);
     const smooth = fastGaussianBlur2D(coarseUp, workSize, workSize, Math.max(1.0, cfg.gaussianSigmaFallback));
-    maxNormalScore = Math.max(maxNormalScore, selfScore(smooth));
+    normalScores.push(selfScore(smooth));
 
     // Naive wavelet baseline self-score
     const otherNaive = {} as Record<SubbandName, Float32Array>;
@@ -1023,7 +1042,7 @@ export function enrollSupport(
       workSize,
       Math.max(1.0, cfg.gaussianSigmaFallback),
     );
-    maxNaiveScore = Math.max(maxNaiveScore, selfScore(naiveSmooth));
+    naiveScores.push(selfScore(naiveSmooth));
 
     const dRgb = knnL2Distances(rgbShots[i], patchCount, otherRgb, otherCount, RGB_DIM, cfg.knnK, exclude);
     const zRgb = new Float32Array(patchCount);
@@ -1035,12 +1054,12 @@ export function enrollSupport(
       workSize,
       Math.max(1.0, cfg.gaussianSigmaFallback),
     );
-    maxRgbScore = Math.max(maxRgbScore, selfScore(rgbSmooth));
+    rgbScores.push(selfScore(rgbSmooth));
   }
 
-  const threshold = Math.max(1.85, maxNormalScore * 1.15 + 0.35);
-  const naiveThreshold = Math.max(1.85, maxNaiveScore * 1.15 + 0.35);
-  const rgbThreshold = Math.max(1.85, maxRgbScore * 1.15 + 0.35);
+  const threshold = calibrateThresholdFromScores(normalScores, kShots);
+  const naiveThreshold = calibrateThresholdFromScores(naiveScores, kShots);
+  const rgbThreshold = calibrateThresholdFromScores(rgbScores, kShots);
 
   return {
     config: cfg,

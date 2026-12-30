@@ -182,4 +182,22 @@ describe("SpecGate-AD v0.3 browser detector", () => {
     expect(halfRes.imageScore).toBeCloseTo(baseRes.imageScore, 6);
     expect(halfRes.verdict).toBe("DEFECT");
   });
+
+  it("uses outlier-resistant LOSO cutoff calibration for K>=4 reference shots", () => {
+    const normals = [0, 1, 2, 3].map((seed) =>
+      generateFactorySample("pill", { variant: "normal", seed }),
+    );
+    // Inject one noisy outlier shot (should not blow up the K=5 cutoff threshold)
+    const outlier = applyCorruption(
+      generateFactorySample("pill", { variant: "normal", seed: 4 }),
+      { lighting: "glare", gaussianSigma: 28, saltPepperPct: 3, seed: 99 },
+    );
+    const cleanBank = enrollSupport(normals, DEFAULT_ENGINE_CONFIG);
+    const noisyBank = enrollSupport([...normals, outlier], DEFAULT_ENGINE_CONFIG);
+
+    expect(cleanBank.threshold).toBeLessThan(1.85);
+    expect(noisyBank.threshold).toBeLessThan(2.5);
+    const cleanTest = generateFactorySample("pill", { variant: "normal", seed: 5 });
+    expect(inspectImage(noisyBank, cleanTest).verdict).toBe("PASS");
+  });
 });

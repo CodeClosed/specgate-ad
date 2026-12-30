@@ -97,6 +97,7 @@ class SpecGateAD:
         self.spec_stats: Dict[str, Tuple[float, float]] = {}
         self.noise_floors: Dict[str, float] = {}
         self.gate_weights: Dict[str, float] = {}
+        self.threshold_: Optional[float] = None
         self._excl_mask = _build_exclusion_mask(self.grid_size, radius=1, device=self.device)
 
     def _augment_support(self, support_imgs: torch.Tensor) -> torch.Tensor:
@@ -298,6 +299,68 @@ class SpecGateAD:
             "semantic_maps": z_sem,
             "spectral_maps": z_spec,
         }
+
+    @torch.no_grad()
+    def calibrate_threshold(
+        self,
+        support_images: torch.Tensor,
+        margin_scale: float = 1.18,
+        margin_bias: float = 0.20,
+    ) -> float:
+        """Opt-in outlier-resistant LOSO threshold calibration on enrolled normal images.
+
+        Never called inside .fit(), so existing continuous-metric benchmarks are unaffected.
+        """
+        imgs = support_images.to(self.device, dtype=torch.float32)
+        k_shots = imgs.shape[0]
+        if k_shots < 1:
+            raise ValueError("calibrate_threshold requires at least 1 normal support image.")
+
+        if k_shots == 1:
+            self.fit(imgs)
+            out = self.predict(imgs)
+            score = float(out["image_scores"][0].item())
+            thr = max(1.85, score * 1.15 + 0.35)
+        else:
+            loo_scores: List[float] = []
+            for hold in range(k_shots):
+                keep = [j for j in range(k_shots) if j != hold]
+                sub_model = SpecGateAD(config=self.cfg, semantic_extractor=self.semantic)
+                sub_model.fit(imgs[keep])
+                sc = float(sub_model.predict(imgs[hold : hold + 1])["image_scores"][0].item())
+                loo_scores.append(sc)
+            loo_scores.sort()
+            if k_shots == 2:
+                thr = max(1.20, loo_scores[-1] * margin_scale + 0.25)
+            elif k_shots == 3:
+                robust = 0.5 * (loo_scores[1] + loo_scores[2])
+                thr = max(0.75, robust * margin_scale + 0.22)
+            else:
+                # Drop the single highest outlier shot for K >= 4
+                thr = max(0.55, loo_scores[-2] * margin_scale + margin_bias)
+
+            # Ensure final memory bank reflects all K enrolled shots
+            self.fit(imgs)
+
+        self.threshold_ = float(thr)
+        return self.threshold_
+
+    @torch.no_grad()
+    def predict_with_verdict(
+        self,
+        query_images: torch.Tensor,
+        out_size: Optional[Tuple[int, int]] = None,
+        threshold: Optional[float] = None,
+    ) -> Dict[str, object]:
+        """Run .predict() and attach binary PASS/DEFECT verdicts using calibrated threshold."""
+        thr = self.threshold_ if threshold is None else float(threshold)
+        if thr is None:
+            raise RuntimeError("Call .calibrate_threshold(support_images) or pass threshold=...")
+        out = self.predict(query_images, out_size=out_size)
+        scores = out["image_scores"].detach().cpu().tolist()
+        out["threshold"] = float(thr)
+        out["verdicts"] = ["DEFECT" if s >= thr else "PASS" for s in scores]
+        return out
 
     @torch.no_grad()
     def predict(

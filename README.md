@@ -123,3 +123,11 @@ MV2_project/
 3. **Run Notebooks `01` → `06` in order:**
    - Start with `FAST_DEMO = True` in Notebooks 2–4 to verify everything end-to-end in ~2 minutes.
    - Flip `FAST_DEMO = False` for the full 15-category MVTec AD + VisA + MVTec AD 2 + 10-condition stress-test run and export 300 DPI report figures in Notebook 6!
+
+## Inspect Your Own Folder (Full PyTorch CLI)
+
+To run the full frozen DINOv2 **SpecGate-AD v0.3** model on any custom folder of normal + test photos (with outlier-resistant LOSO threshold calibration, optional bezel crop, and overlay PNGs):
+
+```bash
+python scripts/inspect_folder.py --normal-dir path/to/normal_5 --test-dir path/to/test_images --out-dir outputs/custom_run --crop-inset-pct 0
+```

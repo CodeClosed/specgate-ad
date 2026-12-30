@@ -30,6 +30,9 @@ export interface SampleSelectorProps {
   onLoadDemoFromUpload: () => void;
   uploadCropPct: number;
   onUploadCropPctChange: (pct: number) => void;
+  autoAlignUpload: boolean;
+  onAutoAlignUploadChange: (enabled: boolean) => void;
+  alignmentBadge: string | null;
   showMath: boolean;
 }
 
@@ -103,6 +106,9 @@ export function SampleSelector({
   onLoadDemoFromUpload,
   uploadCropPct,
   onUploadCropPctChange,
+  autoAlignUpload,
+  onAutoAlignUploadChange,
+  alignmentBadge,
   showMath,
 }: SampleSelectorProps) {
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -417,16 +423,29 @@ export function SampleSelector({
                     Zoom past bezels or table edges when camera framing shifts slightly between shots.
                   </span>
                 </div>
-                {uploadCropPct > 0 && (
-                  <button
-                    type="button"
-                    className="pg-mini-btn"
-                    onClick={() => onUploadCropPctChange(0)}
-                  >
-                    <RotateCcw size={13} strokeWidth={2} aria-hidden="true" />
-                    Reset
-                  </button>
-                )}
+                <div className="pg-focus-strip__actions">
+                  <label className="pg-align-toggle">
+                    <input
+                      type="checkbox"
+                      checked={autoAlignUpload}
+                      onChange={(e) => onAutoAlignUploadChange(e.target.checked)}
+                    />
+                    <span>Auto-Align Framing</span>
+                  </label>
+                  {autoAlignUpload && alignmentBadge && (
+                    <span className="pg-count-pill mono-num">{alignmentBadge}</span>
+                  )}
+                  {uploadCropPct > 0 && (
+                    <button
+                      type="button"
+                      className="pg-mini-btn"
+                      onClick={() => onUploadCropPctChange(0)}
+                    >
+                      <RotateCcw size={13} strokeWidth={2} aria-hidden="true" />
+                      Reset
+                    </button>
+                  )}
+                </div>
               </div>
               <label className="pg-focus-strip__slider">
                 <span className="sr-only">Trim outer margin percentage</span>

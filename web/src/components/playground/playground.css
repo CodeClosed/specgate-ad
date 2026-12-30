@@ -459,6 +459,34 @@
   gap: 0.6rem;
 }
 
+.pg-focus-strip__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.pg-align-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.28rem 0.65rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 0.79rem;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pg-align-toggle input[type="checkbox"] {
+  accent-color: var(--cobalt);
+  cursor: pointer;
+  margin: 0;
+}
+
 .pg-focus-strip__copy {
   display: flex;
   flex-direction: column;

@@ -34,6 +34,8 @@ export {
   type SpectralFeatures,
 } from "./spectral";
 
+export { alignToReference, type AlignmentResult } from "./align";
+
 export { applyCorruption } from "./corruptions";
 
 export {
